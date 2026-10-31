@@ -60,6 +60,17 @@ main { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 24px; al
 main.guided-only { grid-template-columns: minmax(0, 1040px); justify-content: center; }
 main.guided-results { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+/* In the side-by-side professional layout the results column is usually
+   much shorter than the long form beside it. Without this, scrolling the
+   form past the results' own height leaves blank space where the results
+   used to be. Guided mode's post-results view is excluded: there the
+   results column is the long side and the aside is just a short intro, so
+   pinning it would clip the results instead of fixing anything. */
+@media (min-width: 901px) {
+  main:not(.guided-results) .results-column {
+    position: sticky; top: 18px; max-height: calc(100vh - 36px); overflow-y: auto;
+  }
+}
 
 /* ---------- form ---------- */
 .entry-mode {
