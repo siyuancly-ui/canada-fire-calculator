@@ -14,18 +14,45 @@ import { CommitNumberInput, NumberInput } from './NumberInput'
 import { useCad } from '../format'
 
 const SPLIT_ROW_BASE_IDS = ['legacy:account:tfsa', 'legacy:account:rrsp', 'legacy:account:nonReg', 'legacy:account:locked', 'legacy:account:fhsa'] as const
+// Rows whose legacy total field is kept mirrored from the canonical accounts
+// (commitCanonicalEdit, and legacyFhsaMirror for FHSA) can accept each
+// person's amount directly: the total is always re-derived afterward, so
+// there is nothing to match. The locked-retirement total has no such mirror
+// yet, so it keeps requiring the two amounts to add up to the existing one.
+export const SPLIT_ROWS_WITHOUT_MATCH_REQUIREMENT = ['legacy:account:tfsa', 'legacy:account:rrsp', 'legacy:account:nonReg', 'legacy:account:fhsa'] as const
+// Of those, the ones the guided checklist also lets you offer "each has one"
+// before any total is entered at all (self and partner amounts first, total
+// as their sum). FHSA is excluded: a genuinely zero FHSA has nothing to
+// split yet (regression test: a zero-balance account is answered by naming
+// one owner, not offered a meaningless split).
+export const SPLIT_ROWS_OFFERING_SPLIT_AT_ZERO_TOTAL = ['legacy:account:tfsa', 'legacy:account:rrsp', 'legacy:account:nonReg'] as const
 const roundCents = (value: number) => Math.round(value * 100) / 100
 
-/** Two per-person amount inputs for one household total. Shows the live
- * arithmetic and commits only while the two amounts add up to the total; a
- * mismatch stays visible and never writes a partial split. */
-export function SplitAmounts({ rowId, total, selfAmount, partnerAmount, selfTestId, partnerTestId, onCommit }: {
+/** Two per-person amount inputs. With `requireMatch` (properties, whose
+ * value is a separately recorded fact) the two amounts must add up to that
+ * fixed total; a mismatch stays visible and never writes a partial split.
+ * Without it (accounts) each amount is the household total's definition, not
+ * a split of one: either field commits on its own as soon as it is a valid
+ * amount, and the combined total shown is just their sum.
+ *
+ * `recorded` says whether this row already has a real split on file. Until it
+ * does, the "amount" shown in the untouched field is only a placeholder
+ * (whatever a single owner's account already holds, or zero) -- leaving a
+ * field at that placeholder is not the same as the user confirming it is
+ * zero. So the very first split for a row only commits once both fields have
+ * actually been typed into, the same blur that would otherwise be read as
+ * "only entered my own amount" instead silently zeroing out the other
+ * person's. Once a row has a recorded split, each field is known to hold a
+ * real fact and commits in isolation like any other field. */
+export function SplitAmounts({ rowId, total, selfAmount, partnerAmount, selfTestId, partnerTestId, requireMatch = true, recorded = true, onCommit }: {
   rowId: string
   total: number
   selfAmount: number | undefined
   partnerAmount: number | undefined
   selfTestId: string
   partnerTestId: string
+  requireMatch?: boolean
+  recorded?: boolean
   onCommit: (selfAmount: number, partnerAmount: number) => void
 }) {
   const { t, i18n } = useTranslation()
@@ -34,13 +61,16 @@ export function SplitAmounts({ rowId, total, selfAmount, partnerAmount, selfTest
   // The pair as last typed. Focus leaving a field is reported before React
   // re-renders with the new state, so the check reads this ref.
   const latest = useRef({ self: selfValue, partner: partnerValue })
+  const touched = useRef({ self: false, partner: false })
   const usable = (value: number | null): value is number => value !== null && Number.isFinite(value) && value >= 0
   const sum = usable(selfValue) && usable(partnerValue) ? selfValue + partnerValue : null
-  const matches = sum !== null && splitAmountsMatch(selfValue!, partnerValue!, total)
+  const matches = !requireMatch || (sum !== null && splitAmountsMatch(selfValue!, partnerValue!, total))
   const locale = i18n.language
   const confirm = () => {
     const { self, partner } = latest.current
-    if (!usable(self) || !usable(partner) || !splitAmountsMatch(self, partner, total)) return
+    if (!usable(self) || !usable(partner)) return
+    if (requireMatch && !splitAmountsMatch(self, partner, total)) return
+    if (!requireMatch && !recorded && !(touched.current.self && touched.current.partner)) return
     const unchanged = selfAmount !== undefined && partnerAmount !== undefined &&
       Math.abs(self - selfAmount) <= 1e-8 && Math.abs(partner - partnerAmount) <= 1e-8
     if (!unchanged) onCommit(self, partner)
@@ -48,12 +78,13 @@ export function SplitAmounts({ rowId, total, selfAmount, partnerAmount, selfTest
   return <>
     <label>{t('be11.selfAmount')}
       <span className="commit-number" onBlur={confirm}><NumberInput testId={selfTestId} value={selfValue}
-        onChange={value => { latest.current = { ...latest.current, self: value }; setSelfValue(value) }} /></span></label>
+        onChange={value => { touched.current.self = true; latest.current = { ...latest.current, self: value }; setSelfValue(value) }} /></span></label>
     <label>{t('be11.partnerAmount')}
       <span className="commit-number" onBlur={confirm}><NumberInput testId={partnerTestId} value={partnerValue}
-        onChange={value => { latest.current = { ...latest.current, partner: value }; setPartnerValue(value) }} /></span></label>
-    <p className="tax-facts-sum" data-testid={`ownership-sum-${rowId}`}>{t('be11.splitSum', {
-      sum: sum === null ? '—' : sum.toLocaleString(locale), total: total.toLocaleString(locale) })}</p>
+        onChange={value => { touched.current.partner = true; latest.current = { ...latest.current, partner: value }; setPartnerValue(value) }} /></span></label>
+    <p className="tax-facts-sum" data-testid={`ownership-sum-${rowId}`}>{requireMatch
+      ? t('be11.splitSum', { sum: sum === null ? '—' : sum.toLocaleString(locale), total: total.toLocaleString(locale) })
+      : t('be11.splitTotal', { sum: sum === null ? '—' : sum.toLocaleString(locale) })}</p>
     {!matches && <p className="hint" role="status" data-testid={`ownership-mismatch-${rowId}`}>{t('be11.splitMismatch', { total: total.toLocaleString(locale) })}</p>}
   </>
 }
@@ -637,6 +668,7 @@ export function AccountOwnershipRows({ plan }: { plan: InputsV2 }) {
         })}>{ownerOptions}</select>
       </label>
       <SplitAmounts rowId={baseId} total={total} selfAmount={selfAmount} partnerAmount={partnerAmount}
+        requireMatch={!(SPLIT_ROWS_WITHOUT_MATCH_REQUIREMENT as readonly string[]).includes(baseId)} recorded={!!entry}
         selfTestId={`account-self-amount-${baseId}`} partnerTestId={`account-partner-amount-${baseId}`}
         onCommit={(selfAmt, partnerAmt) => commitCanonicalEdit(draft => applyAccountSplit(draft, baseId, selfAmt, partnerAmt))} />
       {baseId === 'legacy:account:locked' && <p className="hint">{t('be11.lockedOwnerResetHelp')}</p>}

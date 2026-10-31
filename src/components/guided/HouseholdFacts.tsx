@@ -6,7 +6,7 @@ import { commitCanonicalEdit } from '../../forms/canonicalEdit'
 import { qcCoverageComplete } from '../../guided/householdFacts'
 import { useStore } from '../../store'
 import { useCad } from '../../format'
-import { QcDrugCoverageEditor, SplitAmounts, ShareInput, accountNameKey, ownershipAccountRows, setLivesAlone, setSpouseSupport } from '../TaxFactsPanel'
+import { QcDrugCoverageEditor, SplitAmounts, ShareInput, SPLIT_ROWS_OFFERING_SPLIT_AT_ZERO_TOTAL, SPLIT_ROWS_WITHOUT_MATCH_REQUIREMENT, accountNameKey, ownershipAccountRows, setLivesAlone, setSpouseSupport } from '../TaxFactsPanel'
 import { CardChoices } from './CardChoices'
 
 type OwnerChoice = 'self' | 'partner' | 'split'
@@ -93,11 +93,13 @@ export function AccountOwnershipChecklist({ plan }: { plan: InputsV2 }) {
         <strong>{t(`questionnaire.accountNames.${accountNameKey(account.kind)}`)}</strong>
         <span>{cad(total)}</span>
       </div>
-      <OwnerChoices name={baseId} value={choice} allowSplit={!registered || total > 0}
+      <OwnerChoices name={baseId} value={choice}
+        allowSplit={!registered || total > 0 || (SPLIT_ROWS_OFFERING_SPLIT_AT_ZERO_TOTAL as readonly string[]).includes(baseId)}
         splitLabel={t(registered ? 'questionnaire.ownership.eachHasOne' : 'questionnaire.ownership.joint')} onChange={choose} />
-      {total === 0 && <p className="hint">{t('questionnaire.ownership.zeroBalance')}</p>}
+      {total === 0 && choice !== 'split' && <p className="hint">{t('questionnaire.ownership.zeroBalance')}</p>}
       {choice === 'split' && registered && <div className="ownership-split">
         <SplitAmounts rowId={baseId} total={total} selfAmount={selfAmount} partnerAmount={partnerAmount}
+          requireMatch={!(SPLIT_ROWS_WITHOUT_MATCH_REQUIREMENT as readonly string[]).includes(baseId)} recorded={!!entry}
           selfTestId={`account-self-amount-${baseId}`} partnerTestId={`account-partner-amount-${baseId}`}
           onCommit={(selfAmt, partnerAmt) => {
             setPending(previous => { const { [baseId]: _dropped, ...rest } = previous; return rest })

@@ -64,12 +64,15 @@ const recheckOwnership = (plan: InputsV2): void => {
 }
 
 /**
- * Record how much of one household account total belongs to each spouse.
+ * Record how much of one household account belongs to each spouse.
  * Registered/locked kinds become person-owned canonical accounts (two when
  * both amounts are positive, exactly one otherwise); the non-registered
  * account keeps one account with proportional `taxableOwnerShares`. The two
- * amounts must add up to the account's current balance — nothing is ever
- * split silently. Mutates `plan` in place for use inside a store transaction.
+ * amounts are the household total, not a split of some other recorded
+ * number: whichever amount a person enters becomes their account directly,
+ * so entering each person's amount first (before any combined total exists)
+ * works the same as entering a total and then splitting it. Mutates `plan`
+ * in place for use inside a store transaction.
  */
 export function applyAccountSplit(plan: InputsV2, baseId: string, selfAmount: number, partnerAmount: number,
   options: { zeroOwnerId?: string | null } = {}): void {
@@ -79,10 +82,10 @@ export function applyAccountSplit(plan: InputsV2, baseId: string, selfAmount: nu
   const existingDerived = plan.accounts.find(account => account.id === derivedId)
   const template = base ?? existingDerived
   if (!template) throw new Error(`account not found: ${baseId}`)
-  // The household total is the sum of the row's accounts; in a previously
-  // recorded split the base account only holds one person's amount.
-  const total = (base?.balance ?? 0) + (existingDerived?.balance ?? 0)
-  requireSplitMatch(selfAmount, partnerAmount, total)
+  // The two recorded amounts define the household total directly: entering
+  // each person's amount is how the total gets set, not a value that has to
+  // be guessed and matched in advance.
+  const total = selfAmount + partnerAmount
   const self = plan.people.find(person => person.role === 'self')
   const partner = plan.people.find(person => person.role === 'partner')
   if (!self || !partner) throw new Error(`account split requires two people: ${baseId}`)
@@ -116,7 +119,23 @@ export function applyAccountSplit(plan: InputsV2, baseId: string, selfAmount: nu
   recheckOwnership(plan)
 }
 
-/** Pure copy of {@link applyAccountSplit}; rejects a mismatch without writing. */
+/**
+ * The household totals the legacy form's three balance fields would show,
+ * summed from every canonical account of the matching kind (an RRSP
+ * converted to a RRIF, or to a spousal RRSP, still counts toward the RRSP
+ * total). A recorded per-person split keeps the legacy total field showing
+ * the combined number instead of the stale value from before the split was
+ * recorded, the same way {@link legacyFhsaMirror} keeps the FHSA balance in
+ * sync.
+ */
+export function legacyAccountBalancesMirror(plan: InputsV2): Record<'tfsa' | 'rrsp' | 'nonReg', number> {
+  const roundCents = (value: number) => Math.round(value * 100) / 100
+  const sumKinds = (kinds: readonly Account['kind'][]) => roundCents(plan.accounts
+    .filter(account => kinds.includes(account.kind)).reduce((total, account) => total + account.balance, 0))
+  return { tfsa: sumKinds(['tfsa']), rrsp: sumKinds(['rrsp', 'rrif', 'spousalRrsp']), nonReg: sumKinds(['nonReg']) }
+}
+
+/** Pure copy of {@link applyAccountSplit}. */
 export function recordAccountSplit(plan: InputsV2, baseId: string, selfAmount: number, partnerAmount: number,
   options?: { zeroOwnerId?: string | null }): InputsV2 {
   const next = structuredClone(plan)

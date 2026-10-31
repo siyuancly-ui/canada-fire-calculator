@@ -66,6 +66,7 @@
     "selfAmount": "Your amount (CAD)",
     "partnerAmount": "Partner's amount (CAD)",
     "splitSum": "Your amount + partner's amount: {{sum}} of {{total}} CAD",
+    "splitTotal": "Combined total: {{sum}} CAD",
     "splitMismatch": "These two amounts must add up to the account's {{total}} CAD balance. Ownership stays unconfirmed until they match.",
     "splitHelp": "Registered accounts are owned by one person each: enter each person's balance, and the two amounts must add up to the household total. Non-registered accounts and properties record each person's share; nothing is divided automatically.",
     "lockedOwnerResetHelp": "Changing the locked-in account's owner in the main form re-records the split as 100% to that owner.",

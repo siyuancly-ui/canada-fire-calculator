@@ -66,6 +66,7 @@
     "selfAmount": "Votre montant (CAD)",
     "partnerAmount": "Montant du conjoint (CAD)",
     "splitSum": "Votre montant + celui du conjoint : {{sum}} sur {{total}} CAD",
+    "splitTotal": "Total combiné : {{sum}} CAD",
     "splitMismatch": "Les deux montants doivent totaliser {{total}} CAD, le solde du compte. La propriété reste non confirmée tant qu’ils ne concordent pas.",
     "splitHelp": "Chaque compte enregistré appartient à une seule personne : indiquez le solde de chacun; les deux montants doivent totaliser le total du ménage. Les comptes non enregistrés et les biens indiquent la part de chacun; rien n’est réparti automatiquement.",
     "lockedOwnerResetHelp": "Changer le titulaire du compte immobilisé dans le formulaire principal réenregistre la répartition à 100 % pour ce titulaire.",

@@ -337,13 +337,21 @@ test('each spouse records their own registered balance; the household total is c
   // a genuine two-owner registered split is BE-14 B: results stay labelled estimates
   await expect(page.getByTestId('person-tax-limit')).toBeVisible()
   await expect(page.getByTestId('person-tax-table')).toHaveCount(0)
-  // a mismatch is visible and refuses to write a partial split
+  // changing one amount redefines the household total instead of being
+  // checked against the old one: no mismatch warning, and the new total
+  // (100,000 + 200,000) writes immediately -- the row already has a recorded
+  // split, so the untouched partner field commits at its real amount rather
+  // than requiring both fields to be re-typed.
   await page.getByTestId('account-self-amount-legacy:account:rrsp').fill('100000')
-  await page.getByTestId('account-partner-amount-legacy:account:rrsp').blur()
-  await expect(page.getByTestId('ownership-mismatch-legacy:account:rrsp')).toBeVisible()
-  const afterMismatch = await page.evaluate(() => JSON.parse(localStorage.getItem('fire-inputs')!).state)
-  expect(afterMismatch.canonical.accounts.filter((account: { kind: string }) => account.kind === 'rrsp')
-    .map((account: { balance: number }) => account.balance).sort((x: number, y: number) => x - y)).toEqual([200000, 300000])
+  await page.getByTestId('account-self-amount-legacy:account:rrsp').blur()
+  await expect(page.getByTestId('ownership-mismatch-legacy:account:rrsp')).toHaveCount(0)
+  await expect(page.getByTestId('ownership-sum-legacy:account:rrsp')).toContainText('300,000')
+  const afterChange = await page.evaluate(() => JSON.parse(localStorage.getItem('fire-inputs')!).state)
+  expect(afterChange.canonical.accounts.filter((account: { kind: string }) => account.kind === 'rrsp')
+    .map((account: { balance: number }) => account.balance).sort((x: number, y: number) => x - y)).toEqual([100000, 200000])
+  // the legacy balance question mirrors the new total, so it never shows as
+  // outstanding even though it was never typed into directly.
+  expect(afterChange.inputs.balances.rrsp).toBe(300000)
   await page.getByTestId('account-self-amount-legacy:account:rrsp').fill('300000')
   await page.getByTestId('account-self-amount-legacy:account:rrsp').blur()
   await expect(page.getByTestId('ownership-mismatch-legacy:account:rrsp')).toHaveCount(0)

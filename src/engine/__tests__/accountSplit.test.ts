@@ -81,18 +81,26 @@ describe('FE-35 A per-person account balances (registered)', () => {
     expect(rrspRow(zero)).toMatchObject([{ id: 'legacy:account:rrsp', balance: 0, ownerId: partnerId(empty) }])
   })
 
-  it('rejects a mismatch with no partial write', () => {
+  it('treats the two amounts as the new household total instead of requiring them to match the old one', () => {
     const before = plan()
-    const accountsBefore = structuredClone(before.accounts)
-    // Base-failure discipline: the export itself must exist at this commit,
-    // so this test cannot pass on the base revision because the call throws
-    // a TypeError for the wrong reason.
-    expect(recordAccountSplit).toBeTypeOf('function')
-    expect(() => recordAccountSplit(before, 'legacy:account:rrsp', 300000, 100000))
-      .toThrow('split amounts 300000 + 100000 do not match the household total 500000')
-    expect(before.accounts).toEqual(accountsBefore)
-    expect(before.ownershipAmounts).toBeUndefined()
-    expect(() => assertCanonicalPlan(before)).not.toThrow()
+    // The household RRSP total was 500,000; entering 300,000 + 100,000 does
+    // not have to match that -- the two amounts define the new total (400,000)
+    // directly, the same way they would if this were the very first entry.
+    const next = recordAccountSplit(before, 'legacy:account:rrsp', 300000, 100000)
+    const row = rrspRow(next)
+    expect(row.reduce((sum, account) => sum + account.balance, 0)).toBe(400000)
+    expect(row.find(account => account.balance === 300000)?.ownerId).toBe(selfId(next))
+    expect(row.find(account => account.balance === 100000)?.ownerId).toBe(partnerId(next))
+    expect(() => assertCanonicalPlan(next)).not.toThrow()
+  })
+
+  it('accepts a split before any total has ever been entered', () => {
+    const empty = migratePersistedPlan({ inputs: { ...couple(), balances: { tfsa: 0, rrsp: 0, nonReg: 0 } } }, 10, 2026)
+    const next = recordAccountSplit(empty, 'legacy:account:rrsp', 60000, 40000)
+    const row = rrspRow(next)
+    expect(row.reduce((sum, account) => sum + account.balance, 0)).toBe(100000)
+    expect(row.find(account => account.balance === 60000)?.ownerId).toBe(selfId(next))
+    expect(row.find(account => account.balance === 40000)?.ownerId).toBe(partnerId(next))
   })
 
   it('turns non-registered amounts into proportional shares that sum to 1 and leave the balance unchanged', () => {
@@ -218,18 +226,20 @@ describe('FE-35 A per-person account balances (registered)', () => {
     expect(() => assertCanonicalPlan(refreshed)).not.toThrow()
   })
 
-  it('matches cents-scale splits on a tolerance relative to the household total', () => {
+  it('produces valid shares for cents-scale splits, since the total is always exactly the sum of the two amounts', () => {
     // A 1-cent total split in half: exact amounts pass and the shares stay valid.
     const tiny = migratePersistedPlan({ inputs: { ...couple(), balances: { tfsa: 0, rrsp: 0, nonReg: 0.01 } } }, 10, 2026)
     const exact = recordAccountSplit(tiny, 'legacy:account:nonReg', 0.005, 0.005)
     const shares = (exact.accounts.find(account => account.kind === 'nonReg')!.taxableOwnerShares as { shares: Record<string, number> }).shares
     expect(Object.values(shares).reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 12)
     expect(() => assertCanonicalPlan(exact)).not.toThrow()
-    // Sums that only fit inside the old absolute 1e-8 CAD gate would produce
-    // shares whose sum deviates more than the 1e-8 share validation allows;
-    // the scaled gate rejects them here instead of on the next validation.
-    expect(() => recordAccountSplit(tiny, 'legacy:account:nonReg', 0.005000005, 0.004999996))
-      .toThrow('do not match the household total')
+    // Odd, unequal cents-scale amounts no longer risk the share-sum tolerance:
+    // the total is defined as their sum, not matched against a separate
+    // recorded number, so selfAmount/total + partnerAmount/total is always 1.
+    const odd = recordAccountSplit(tiny, 'legacy:account:nonReg', 0.005000005, 0.004999996)
+    const oddShares = (odd.accounts.find(account => account.kind === 'nonReg')!.taxableOwnerShares as { shares: Record<string, number> }).shares
+    expect(Object.values(oddShares).reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 12)
+    expect(() => assertCanonicalPlan(odd)).not.toThrow()
   })
 
   it('reports a labelled estimate instead of attributing a two-owner registered split to one person', () => {
