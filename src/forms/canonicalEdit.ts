@@ -1,5 +1,5 @@
 import type { Account, InputsV2 } from '../engine/model'
-import { derivedAccountId, refreshCanonicalFromLegacy, settleSingleHousehold } from '../engine/migration'
+import { derivedAccountId, legacyAccountBalancesMirror, legacyExtraAccountsMirror, refreshCanonicalFromLegacy, settleSingleHousehold } from '../engine/migration'
 import { legacyFhsaMirror } from '../engine/fhsaPlan'
 import { useStore, type AnswerMeta } from '../store'
 import { omitUnboundPartnerAnswers } from './partnerAnswerMeta'
@@ -50,8 +50,38 @@ function commitCanonicalTransaction(
   // recorded FHSA has to exist there too; the mirror carries the household
   // total and preserves a recorded years-ago opening answer.
   const mirroredFhsa = legacyFhsaMirror(draft, state.inputs.fhsa?.openedYearsAgo)
-  const inputs = mirroredFhsa ? { ...state.inputs, fhsa: mirroredFhsa } : state.inputs
-  state.commitPlan({ inputs, canonical: draft, answerMeta: answersForChange?.(current, state.answerMeta) ?? state.answerMeta, draftByField: state.draftByField })
+  // Same reasoning for the TFSA/RRSP/non-registered total fields: a split
+  // recorded here (self and partner amounts) has to keep showing as the
+  // correct combined total on the legacy balance question, not the number
+  // that was there before the split was recorded.
+  const mirroredBalances = legacyAccountBalancesMirror(draft)
+  // Same reasoning again for any extra registered/non-registered accounts
+  // beyond that ordinary pair: they exist only in the canonical plan, so the
+  // legacy list has to be rebuilt from it after every edit or the next legacy
+  // form edit would rebuild the account list without them.
+  const mirroredExtraAccounts = legacyExtraAccountsMirror(draft)
+  const inputs = {
+    ...state.inputs,
+    ...(mirroredFhsa ? { fhsa: mirroredFhsa } : null),
+    balances: { ...state.inputs.balances, ...mirroredBalances },
+    ...mirroredExtraAccounts,
+  }
+  // Entering each person's amount is how the total gets answered now, not
+  // just how it gets split, so the balance question this mirrors has to
+  // count as answered too -- otherwise a split recorded before ever opening
+  // that question would still show it as outstanding.
+  const changedKinds = (Object.keys(mirroredBalances) as (keyof typeof mirroredBalances)[])
+    .filter((kind) => Math.abs(mirroredBalances[kind] - state.inputs.balances[kind]) > 1e-8)
+  const balancesAnswerMeta = changedKinds.length
+    ? (() => {
+      const updatedAt = new Date().toISOString()
+      const next = { ...state.answerMeta }
+      for (const kind of changedKinds) next[`balances.${kind}`] = { status: 'confirmed', origin: 'user', updatedAt } satisfies AnswerMeta
+      return next
+    })()
+    : state.answerMeta
+  const answerMeta = answersForChange?.(current, balancesAnswerMeta) ?? balancesAnswerMeta
+  state.commitPlan({ inputs, canonical: draft, answerMeta, draftByField: state.draftByField })
 }
 
 /** Apply one change to a registered account and its recorded partner half, so

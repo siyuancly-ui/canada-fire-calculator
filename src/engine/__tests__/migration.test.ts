@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Inputs } from '../types'
-import { completeCanonicalFacts, migratePersistedPlan, refreshCanonicalFromLegacy, removePerson, swapPersonRoles } from '../migration'
+import { completeCanonicalFacts, legacyExtraAccountsMirror, migratePersistedPlan, refreshCanonicalFromLegacy, removePerson, swapPersonRoles } from '../migration'
 import { fhsaPlanRowId } from '../fhsaPlan'
 import { ageReachedInYear } from '../model'
 import { assertCanonicalPlan } from '../modelValidation'
@@ -303,5 +303,89 @@ describe('BE-10 migration fixtures T01/T13/T17', () => {
     const plan = migratePersistedPlan({ inputs: { ...old, withdrawalOrder: ['tfsa', 'rrsp'], investmentProperty: investmentProperties?.[0] } }, 4, 2026)
     expect(plan.strategy).toBe('tfsaFirst')
     expect(plan.properties.find(p => p.kind === 'investment')?.acb).toEqual({ status: 'known', value: 300000 })
+  })
+})
+
+describe('extra RRSP-family and non-registered accounts beyond the self/partner pair', () => {
+  it('builds each extra registered account with its own kind, owner and RRIF facts', () => {
+    const input = fixture(true)
+    input.registeredAccounts = [
+      { kind: 'spousalRrsp', owner: 'self', balance: 50000 },
+      { kind: 'rrif', owner: 'partner', balance: 90000, openedYear: 2019, rrifFactorCategory: 'qualifying', rrifElectedOwner: 'self' },
+    ]
+    const plan = migratePersistedPlan({ inputs: input }, 10, 2026)
+    const self = plan.people.find(p => p.role === 'self')!
+    const partner = plan.people.find(p => p.role === 'partner')!
+    const spousal = plan.accounts.find(a => a.kind === 'spousalRrsp')!
+    expect(spousal).toMatchObject({ ownerId: self.id, balance: 50000 })
+    const rrif = plan.accounts.find(a => a.kind === 'rrif')!
+    expect(rrif).toMatchObject({ ownerId: partner.id, balance: 90000, openedYear: { status: 'known', value: 2019 }, rrifFactorCategory: { status: 'known', value: 'qualifying' } })
+    expect(rrif.rrifAgeElection).toEqual({ personId: self.id, electedAtOpening: true })
+    // The ordinary self/partner RRSP pair is untouched by the extra accounts.
+    expect(plan.accounts.filter(a => a.kind === 'rrsp' || a.kind === 'spousalRrsp' || a.kind === 'rrif')).toHaveLength(3)
+    expect(() => assertCanonicalPlan(plan)).not.toThrow()
+  })
+
+  it('builds each extra non-registered account with its own owner and cost base', () => {
+    const input = fixture(true)
+    input.nonRegisteredAccounts = [{ owner: 'partner', balance: 75000, acb: 60000 }]
+    const plan = migratePersistedPlan({ inputs: input }, 10, 2026)
+    const partner = plan.people.find(p => p.role === 'partner')!
+    const extras = plan.accounts.filter(a => a.kind === 'nonReg')
+    expect(extras).toHaveLength(2)
+    const extra = extras.find(a => a.balance === 75000)!
+    expect(extra).toMatchObject({ ownerId: partner.id, acb: { status: 'known', value: 60000 } })
+  })
+
+  it('keeps an extra account id and recorded facts stable across an unrelated edit', () => {
+    const input = fixture(true)
+    input.registeredAccounts = [{ kind: 'spousalRrsp', owner: 'self', balance: 50000 }]
+    const plan = migratePersistedPlan({ inputs: input }, 10, 2026)
+    const extraId = plan.accounts.find(a => a.kind === 'spousalRrsp')!.id
+    plan.accounts.find(a => a.id === extraId)!.contributionRoom = { status: 'known', value: 4000 }
+    const edited = refreshCanonicalFromLegacy(plan, { ...plan.legacyProjection, annualSavings: 41000 })
+    const extra = edited.accounts.find(a => a.id === extraId)!
+    expect(extra).toMatchObject({ balance: 50000, kind: 'spousalRrsp', contributionRoom: { status: 'known', value: 4000 } })
+  })
+
+  it('does not null out an extra account owner just because a partner was newly added', () => {
+    const input = fixture()
+    input.registeredAccounts = [{ kind: 'rrsp', owner: 'self', balance: 50000 }]
+    const single = migratePersistedPlan({ inputs: input }, 10, 2026)
+    const extraId = single.accounts.find(a => a.kind === 'rrsp' && a.id !== 'legacy:account:rrsp')!.id
+    const combined = refreshCanonicalFromLegacy(single, { ...single.legacyProjection, partner: fixture(true).partner })
+    // The ordinary RRSP total still becomes ambiguous, same as every other
+    // household total (unchanged existing behaviour).
+    expect(combined.accounts.find(a => a.id === 'legacy:account:rrsp')).toMatchObject({ ownerId: null })
+    // But the extra account already named its own owner, so it stays self's.
+    expect(combined.accounts.find(a => a.id === extraId)).toMatchObject({ ownerId: single.people[0].id, balance: 50000 })
+  })
+
+  it('mirrors a canonical-only edit back into the legacy lists without duplicating the ordinary pair', () => {
+    const input = fixture(true)
+    const plan = migratePersistedPlan({ inputs: input }, 10, 2026)
+    const self = plan.people.find(p => p.role === 'self')!
+    const partner = plan.people.find(p => p.role === 'partner')!
+    const withExtra = structuredClone(plan)
+    withExtra.accounts.push({
+      id: 'canonical-only:spousal', kind: 'spousalRrsp', ownerId: self.id, balance: 20000,
+      realReturn: 0.04, volatility: null, annualFee: 0, acb: { status: 'unknown', reason: 'n/a' },
+      taxableOwnerShares: { status: 'known', shares: { [self.id]: 1 } }, contributionRoom: { status: 'unknown', reason: 'n/a' },
+      openedYear: { status: 'known', value: 2022 }, openedYearsAgoAtBaseYear: null, provenance: {},
+    })
+    withExtra.accounts.push({
+      id: 'canonical-only:nonreg', kind: 'nonReg', ownerId: partner.id, balance: 15000,
+      realReturn: 0.04, volatility: null, annualFee: 0, acb: { status: 'known', value: 10000 },
+      taxableOwnerShares: { status: 'known', shares: { [partner.id]: 1 } }, contributionRoom: { status: 'unknown', reason: 'n/a' },
+      openedYear: { status: 'unknown', reason: 'n/a' }, openedYearsAgoAtBaseYear: null, provenance: {},
+    })
+    const mirrored = legacyExtraAccountsMirror(withExtra)
+    expect(mirrored.registeredAccounts).toEqual([{ id: 'canonical-only:spousal', kind: 'spousalRrsp', owner: 'self', balance: 20000, openedYear: 2022, rrifFactorCategory: null, rrifElectedOwner: null }])
+    expect(mirrored.nonRegisteredAccounts).toEqual([{ id: 'canonical-only:nonreg', owner: 'partner', balance: 15000, acb: 10000 }])
+    // Feeding the mirror straight back through migration must not duplicate
+    // the ordinary self/partner pair those two ids are deliberately excluded from.
+    const roundTripped = migratePersistedPlan({ inputs: { ...plan.legacyProjection, ...mirrored } }, 10, 2026)
+    expect(roundTripped.accounts.filter(a => a.kind === 'rrsp')).toHaveLength(1)
+    expect(roundTripped.accounts.find(a => a.id === 'canonical-only:spousal')).toMatchObject({ balance: 20000, ownerId: roundTripped.people[0].id })
   })
 })

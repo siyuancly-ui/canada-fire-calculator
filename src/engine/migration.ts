@@ -1,4 +1,4 @@
-import type { Inputs, InvestmentProperty } from './types'
+import type { Inputs, InvestmentProperty, NonRegisteredAccountInput, RegisteredAccountInput } from './types'
 import type { Account, BudgetMode, Debt, IncomeSource, InputsV2, Person, Property, Provenance, TaxShares } from './model'
 import { fhsaPlanRowId } from './fhsaPlan'
 import { assertLegacyInputs } from './modelValidation'
@@ -114,6 +114,67 @@ export function applyAccountSplit(plan: InputsV2, baseId: string, selfAmount: nu
   plan.accounts = next
   plan.ownershipAmounts = { ...(plan.ownershipAmounts ?? {}), [baseId]: { [self.id]: selfAmount, [partner.id]: partnerAmount } }
   recheckOwnership(plan)
+}
+
+/**
+ * The household totals the legacy form's three balance fields would show,
+ * summed from every canonical account of the matching kind (an RRSP
+ * converted to a RRIF, or to a spousal RRSP, still counts toward the RRSP
+ * total). A recorded per-person split keeps the legacy total field showing
+ * the combined number instead of the stale value from before the split was
+ * recorded, the same way {@link legacyFhsaMirror} keeps the FHSA balance in
+ * sync.
+ */
+export function legacyAccountBalancesMirror(plan: InputsV2): Record<'tfsa' | 'rrsp' | 'nonReg', number> {
+  const roundCents = (value: number) => Math.round(value * 100) / 100
+  const sumKinds = (kinds: readonly Account['kind'][]) => roundCents(plan.accounts
+    .filter(account => kinds.includes(account.kind)).reduce((total, account) => total + account.balance, 0))
+  return { tfsa: sumKinds(['tfsa']), rrsp: sumKinds(['rrsp', 'rrif', 'spousalRrsp']), nonReg: sumKinds(['nonReg']) }
+}
+
+/** The ordinary self/partner pair's ids for a kind-group: the only ids
+ * {@link legacyExtraAccountsMirror} must exclude, since those two accounts
+ * are still built from the legacy total/split fields, not from the extra-
+ * account lists this mirrors. */
+const PRIMARY_PAIR_IDS = new Set([
+  legacyId('account:rrsp'), derivedAccountId(legacyId('account:rrsp')),
+  legacyId('account:nonReg'), derivedAccountId(legacyId('account:nonReg')),
+])
+
+/**
+ * The `registeredAccounts`/`nonRegisteredAccounts` legacy lists a recorded
+ * canonical plan would produce: every rrsp-family or non-registered account
+ * beyond the ordinary self/partner pair, each carrying its own id so a
+ * canonical-only edit (adding, typing or removing one of these accounts)
+ * keeps showing up correctly once the legacy form rebuilds the account list
+ * on the next edit, the same way {@link legacyAccountBalancesMirror} and
+ * {@link legacyFhsaMirror} already keep their fields in sync. An account
+ * with no confirmed owner is left out: there is no `self`/`partner` role to
+ * record for it yet, so mirroring it would invent one.
+ */
+export function legacyExtraAccountsMirror(plan: InputsV2): { registeredAccounts: RegisteredAccountInput[]; nonRegisteredAccounts: NonRegisteredAccountInput[] } {
+  const self = plan.people.find(person => person.role === 'self')
+  const partner = plan.people.find(person => person.role === 'partner')
+  const roleOf = (ownerId: string | null): 'self' | 'partner' | null =>
+    self && ownerId === self.id ? 'self' : partner && ownerId === partner.id ? 'partner' : null
+  const extras = plan.accounts.filter(account => !PRIMARY_PAIR_IDS.has(account.id))
+  const registeredAccounts: RegisteredAccountInput[] = []
+  const nonRegisteredAccounts: NonRegisteredAccountInput[] = []
+  for (const account of extras) {
+    const role = roleOf(account.ownerId)
+    if (!role) continue
+    if (account.kind === 'rrsp' || account.kind === 'spousalRrsp' || account.kind === 'rrif') {
+      registeredAccounts.push({
+        id: account.id, kind: account.kind, owner: role, balance: account.balance,
+        openedYear: account.openedYear.status === 'known' ? account.openedYear.value : null,
+        rrifFactorCategory: account.rrifFactorCategory?.status === 'known' ? account.rrifFactorCategory.value : null,
+        rrifElectedOwner: account.rrifAgeElection ? roleOf(account.rrifAgeElection.personId) : null,
+      })
+    } else if (account.kind === 'nonReg') {
+      nonRegisteredAccounts.push({ id: account.id, owner: role, balance: account.balance, acb: account.acb.status === 'known' ? account.acb.value : 0 })
+    }
+  }
+  return { registeredAccounts, nonRegisteredAccounts }
 }
 
 /** Pure copy of {@link applyAccountSplit}; rejects a mismatch without writing. */
@@ -233,6 +294,8 @@ export function migratePersistedPlan(raw: unknown, persistVersion: number, baseY
     strategy: legacyInput.strategy ?? (legacyInput.withdrawalOrder?.[0] === 'tfsa' ? 'tfsaFirst' : legacyInput.withdrawalOrder?.[0] === 'nonReg' ? 'nonRegFirst' : 'meltdownPaced'),
     investmentProperties: normalizeListIds(legacyInput.investmentProperties ?? (legacyInput.investmentProperty ? [legacyInput.investmentProperty] : []), 'property:investment'),
     debts: normalizeListIds(legacyInput.debts ?? [], 'debt:other'),
+    registeredAccounts: normalizeListIds(legacyInput.registeredAccounts ?? [], 'account:rrsp:extra'),
+    nonRegisteredAccounts: normalizeListIds(legacyInput.nonRegisteredAccounts ?? [], 'account:nonreg:extra'),
   }
   assertLegacyInputs(input)
   const requireAmount = (value: unknown, label: string) => {
@@ -249,6 +312,11 @@ export function migratePersistedPlan(raw: unknown, persistVersion: number, baseY
     if (property.mortgage) requireAmount(property.mortgage.balance, `investmentProperties.${index}.mortgage.balance`)
   }
   for (const [index, debt] of (input.debts ?? []).entries()) requireAmount(debt.balance, `debts.${index}.balance`)
+  for (const [index, item] of (input.registeredAccounts ?? []).entries()) requireAmount(item.balance, `registeredAccounts.${index}.balance`)
+  for (const [index, item] of (input.nonRegisteredAccounts ?? []).entries()) {
+    requireAmount(item.balance, `nonRegisteredAccounts.${index}.balance`)
+    requireAmount(item.acb, `nonRegisteredAccounts.${index}.acb`)
+  }
   const couple = !!input.partner
   const selfId = legacyId('person:self')
   const partnerId = legacyId('person:partner')
@@ -295,6 +363,21 @@ export function migratePersistedPlan(raw: unknown, persistVersion: number, baseY
     a.accessibleAgeConfirmed = false
     accounts.push(a)
   }
+  // Extra RRSP-family and non-registered accounts beyond the ordinary
+  // self/partner pair above: each one already names its own owner and kind,
+  // so unlike the household totals above there is nothing to split or leave
+  // unconfirmed. A `partner` role with no actual partner falls back to
+  // `null`, the same way a locked-account owner does, rather than silently
+  // reassigning it to self.
+  const roleOwner = (role: 'self' | 'partner') => role === 'partner' ? (couple ? partnerId : null) : selfId
+  for (const item of input.registeredAccounts ?? []) {
+    const a = account(item.id!, item.kind, item.balance, undefined, roleOwner(item.owner))
+    if (item.openedYear != null) a.openedYear = known(item.openedYear)
+    if (item.rrifFactorCategory != null) a.rrifFactorCategory = known(item.rrifFactorCategory)
+    a.rrifAgeElection = item.rrifElectedOwner ? { personId: roleOwner(item.rrifElectedOwner) ?? selfId, electedAtOpening: true } : null
+    accounts.push(a)
+  }
+  for (const item of input.nonRegisteredAccounts ?? []) accounts.push(account(item.id!, 'nonReg', item.balance, item.acb, roleOwner(item.owner)))
   const debts: Debt[] = []
   const addDebt = (id: string, kind: Debt['kind'], value: { balance: number; annualPayment: number; yearsRemaining: number }, propertyId: string | null) => {
     debts.push({ id, kind, principal: finite(value.balance), annualPayment: finite(value.annualPayment), yearsRemaining: finite(value.yearsRemaining), propertyId, provenance: source })
@@ -387,6 +470,8 @@ export function refreshCanonicalFromLegacy(previous: InputsV2 | null, inputs: In
     partner: restoredPartner,
     investmentProperties: attachIds(inputs.investmentProperties ?? [], previous.legacyProjection.investmentProperties ?? [], 'property:investment'),
     debts: attachIds(inputs.debts ?? [], previous.legacyProjection.debts ?? [], 'debt:other'),
+    registeredAccounts: attachIds(inputs.registeredAccounts ?? [], previous.legacyProjection.registeredAccounts ?? [], 'account:rrsp:extra'),
+    nonRegisteredAccounts: attachIds(inputs.nonRegisteredAccounts ?? [], previous.legacyProjection.nonRegisteredAccounts ?? [], 'account:nonreg:extra'),
   } : inputs
   const next = migratePersistedPlan({ inputs: normalized }, 10, previous?.baseYear ?? new Date().getFullYear())
   if (!previous) {
@@ -432,18 +517,24 @@ export function refreshCanonicalFromLegacy(previous: InputsV2 | null, inputs: In
   const live = new Set(next.people.map(person => person.id))
   const previousAccounts = new Map(prior.accounts.map(account => [account.id, account]))
   const lockedOwnerChanged = previous.legacyProjection.lockedRetirement?.owner !== inputs.lockedRetirement?.owner
+  // Each extra registered/non-registered account already names its own owner
+  // (see migratePersistedPlan), unlike the household totals the expanded-
+  // household rule below exists for: self's own account never becomes
+  // ambiguous just because a partner joined the plan.
+  const extraAccountIds = new Set([...(normalized.registeredAccounts ?? []), ...(normalized.nonRegisteredAccounts ?? [])].map(item => item.id))
   next.accounts = next.accounts.map(account => {
     const old = previousAccounts.get(account.id)
     if (!old) return account
     const useExplicitLockedOwner = account.kind === 'lira' && (lockedOwnerChanged || !!returningPartner)
     const sourceOwner = useExplicitLockedOwner ? account.ownerId : old.ownerId
+    const expandedHouseholdApplies = expandedHousehold && account.kind !== 'lira' && !extraAccountIds.has(account.id)
     // The form's ordinary account values become household totals when a
     // partner is added. A prior single-owner ID cannot attribute that total.
-    const ownerId = expandedHousehold && account.kind !== 'lira' ? null : sourceOwner && live.has(sourceOwner) ? sourceOwner : null
+    const ownerId = expandedHouseholdApplies ? null : sourceOwner && live.has(sourceOwner) ? sourceOwner : null
     return {
       ...account,
       ownerId,
-      taxableOwnerShares: expandedHousehold && account.kind !== 'lira' ? unknown('new combined household balance needs owner allocation') : useExplicitLockedOwner ? shares(ownerId) : old.taxableOwnerShares.status === 'known' && Object.keys(old.taxableOwnerShares.shares).every(id => live.has(id))
+      taxableOwnerShares: expandedHouseholdApplies ? unknown('new combined household balance needs owner allocation') : useExplicitLockedOwner ? shares(ownerId) : old.taxableOwnerShares.status === 'known' && Object.keys(old.taxableOwnerShares.shares).every(id => live.has(id))
         ? old.taxableOwnerShares : unknown('owner reference requires confirmation'),
       acb: account.kind === 'nonReg' && old.acb.status === 'unknown' &&
         previous.legacyProjection.nonRegBook === inputs.nonRegBook ? old.acb
