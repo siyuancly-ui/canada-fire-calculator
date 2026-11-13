@@ -661,6 +661,34 @@ describe('BE-12 A RRSP room ledger wiring', () => {
     })
   })
 
+  it('refuses an ambiguous rrsp contribution destination instead of guessing between two accounts the same person owns', () => {
+    const canonical = plan({ ...input(), debts: [], inflation: 0, annualSavings: 20000, savingsSplit: { tfsa: 0, rrsp: 1, nonReg: 0 } })
+    const rrsp = canonical.accounts.find(account => account.kind === 'rrsp')!
+    canonical.accounts.push({ ...rrsp, id: 'second-rrsp', balance: 0 })
+    expect(annualStep(canonical, ok(initializeState(canonical)), cashProviders(20000))).toMatchObject({
+      status: 'unsupported', issues: [{ detail: expect.stringContaining('ambiguous rrsp contribution destination') }],
+    })
+  })
+
+  it('routes a scheduled rrsp contribution to its named account rather than an idle second rrsp account the same person owns', () => {
+    const { canonical, self, rrsp } = clause({ amount: 3000 })
+    const second = { ...rrsp, id: 'second-rrsp', balance: 0 }
+    canonical.accounts.push(second)
+    const { row } = ok(annualStep(canonical, ok(initializeState(canonical)), cashProviders(20000, 0)))
+    expect(row.rrspLedger[self.id].applied).toBe(3000)
+    expect(row.byAccount[rrsp.id].contribution).toBe(3000)
+    expect(row.byAccount[second.id].contribution).toBe(0)
+  })
+
+  it('refuses an ambiguous tfsa contribution destination instead of guessing between two accounts the same person owns', () => {
+    const canonical = plan({ ...input(), debts: [], inflation: 0, annualSavings: 20000, savingsSplit: { tfsa: 1, rrsp: 0, nonReg: 0 } })
+    const tfsa = canonical.accounts.find(account => account.kind === 'tfsa')!
+    canonical.accounts.push({ ...tfsa, id: 'second-tfsa', balance: 0 })
+    expect(annualStep(canonical, ok(initializeState(canonical)), cashProviders(20000))).toMatchObject({
+      status: 'unsupported', issues: [{ detail: expect.stringContaining('ambiguous tfsa contribution destination') }],
+    })
+  })
+
   it('does not invent room from a high current income when last year was zero and no statement exists', () => {
     const canonical = plan({ ...input(), debts: [], inflation: 0, annualSavings: 30000, savingsSplit: { tfsa: 0, rrsp: 0, nonReg: 1 } })
     const self = canonical.people.find(person => person.role === 'self')!
