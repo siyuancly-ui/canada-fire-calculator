@@ -1660,6 +1660,17 @@
   "resetConfirmBody": "This deletes your current plan and Scenario A: every amount, answer, category worksheet and choice goes back to the example. Your language and display settings stay. This cannot be undone.",
   "resetCancel": "Keep my plan",
   "resetConfirm": "Clear everything",
+  "planBackup": {
+    "export": "Save plan to file…",
+    "import": "Load plan from file…",
+    "hint": "Your plan lives only in this browser. Save it to a file to keep a copy outside the browser, or to move it to another browser or device.",
+    "exportDone": "Saved. Check your downloads.",
+    "invalid": "That file is not a saved plan from this calculator.",
+    "confirmTitle": "Replace the current plan?",
+    "confirmBody": "Loading \"{{name}}\" replaces your current plan and Scenario A with what is in that file. This cannot be undone; save the current plan first if you want to keep it.",
+    "confirmCancel": "Cancel",
+    "confirmReplace": "Replace plan"
+  },
   "estimateSuccess": "Estimate: the money lasts to age {{age}}.",
   "estimateDepleted": "Estimate: the money runs out at age {{age}}.",
   "estimateShortfall": "First shortfall at age {{age}}: {{shortfall}} of that year's spending is not covered.",

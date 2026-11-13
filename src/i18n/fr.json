@@ -1669,6 +1669,17 @@
   "resetConfirmBody": "Cette action supprime votre plan actuel et le scénario A : chaque montant, réponse, feuille de catégories et choix revient à l’exemple. Votre langue et vos réglages d’affichage restent. Elle ne peut pas être annulée.",
   "resetCancel": "Garder mon plan",
   "resetConfirm": "Tout effacer",
+  "planBackup": {
+    "export": "Enregistrer le plan dans un fichier…",
+    "import": "Charger un plan depuis un fichier…",
+    "hint": "Votre plan n’existe que dans ce navigateur. Enregistrez-le dans un fichier pour en garder une copie en dehors du navigateur, ou pour le transférer vers un autre navigateur ou appareil.",
+    "exportDone": "Enregistré. Vérifiez vos téléchargements.",
+    "invalid": "Ce fichier n’est pas un plan enregistré par ce calculateur.",
+    "confirmTitle": "Remplacer le plan actuel?",
+    "confirmBody": "Charger « {{name}} » remplace votre plan actuel et le scénario A par le contenu de ce fichier. Cette action ne peut pas être annulée; enregistrez d’abord le plan actuel si vous voulez le garder.",
+    "confirmCancel": "Annuler",
+    "confirmReplace": "Remplacer le plan"
+  },
   "estimateSuccess": "Estimation : l’argent dure jusqu’à {{age}} ans.",
   "estimateDepleted": "Estimation : l’argent s’épuise à {{age}} ans.",
   "estimateShortfall": "Premier manque à {{age}} ans : {{shortfall}} des dépenses de cette année ne sont pas couverts.",

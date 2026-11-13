@@ -244,6 +244,43 @@ export function downloadStoredPlan() {
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
+
+/**
+ * Save the whole recorded plan (current plan, Scenario A, every answer and
+ * preference) as a JSON file, so it survives outside this browser's
+ * localStorage -- a cleared cache, a different browser or device, or a
+ * rebuilt copy of the app. Mirrors exactly what is persisted; importing the
+ * downloaded file goes through the same hydration and migration path as a
+ * normal page load, so it is read just as safely as the live plan is.
+ */
+export function exportPlanFile(): boolean {
+  const current = readStorage('fire-inputs')
+  if (current === null) return false
+  const date = new Date().toISOString().slice(0, 10)
+  const url = URL.createObjectURL(new Blob([current], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `fire-plan-${date}.json`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+  return true
+}
+
+/**
+ * Replace the recorded plan with a previously exported file. Only checks the
+ * envelope shape {@link planStorage.getItem} itself requires before writing
+ * (a bare parse failure or a wrong-shaped file is rejected here instead of
+ * silently becoming a "storage corrupt" state on next load); real migration,
+ * version handling and validation all still happen through the normal
+ * hydration path once the page reloads.
+ */
+export function importPlanFile(text: string): { ok: true } | { ok: false } {
+  let parsed: unknown
+  try { parsed = JSON.parse(text) } catch { return { ok: false } }
+  if (!parsed || typeof parsed !== 'object' || !('state' in parsed) || typeof (parsed as { version?: unknown }).version !== 'number') return { ok: false }
+  try { localStorage.setItem('fire-inputs', text) } catch { return { ok: false } }
+  return { ok: true }
+}
 const planStorage: PersistStorage<Store> = {
   getItem(name) {
     const original = readStorage(name)

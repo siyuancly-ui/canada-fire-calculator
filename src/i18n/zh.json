@@ -1669,6 +1669,17 @@
   "resetConfirmBody": "这会删除当前计划和方案 A：所有金额、答案、支出类别和选择都会恢复为示例值。语言和显示设置会保留。此操作无法撤销。",
   "resetCancel": "保留我的计划",
   "resetConfirm": "全部清空",
+  "planBackup": {
+    "export": "保存计划到文件…",
+    "import": "从文件加载计划…",
+    "hint": "你的计划只存在这个浏览器里。保存成文件可以在浏览器之外留一份备份，也可以搬到别的浏览器或设备上用。",
+    "exportDone": "已保存，去下载记录里看看。",
+    "invalid": "这个文件不是本计算器保存的计划。",
+    "confirmTitle": "替换当前计划？",
+    "confirmBody": "加载「{{name}}」会用该文件的内容替换你当前的计划和方案 A。此操作无法撤销；如果想保留当前计划，请先保存一份。",
+    "confirmCancel": "取消",
+    "confirmReplace": "替换计划"
+  },
   "estimateSuccess": "估算：资金可以维持到 {{age}} 岁。",
   "estimateDepleted": "估算：资金在 {{age}} 岁耗尽。",
   "estimateShortfall": "首次缺口在 {{age}} 岁：当年有 {{shortfall}} 的支出没有着落。",

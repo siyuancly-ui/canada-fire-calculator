@@ -31,6 +31,7 @@ import { PensionSourceNote } from './PensionSourceNote'
 import { Jargon } from './Jargon'
 import { NumberInput } from './NumberInput'
 import { ResetPlan } from './ResetPlan'
+import { PlanBackup } from './PlanBackup'
 import { parseField, type SharedFieldId } from '../forms/fieldRegistry'
 import { BudgetMethodPanel } from './BudgetMethodPanel'
 import { RuleAssumptions } from './RuleAssumptions'
@@ -960,6 +961,7 @@ export function InputForm() {
       </fieldset>
       <TaxFactsPanel />
 
+      <PlanBackup />
       <ResetPlan />
     </form>
   )
