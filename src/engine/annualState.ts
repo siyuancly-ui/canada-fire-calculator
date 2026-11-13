@@ -818,8 +818,20 @@ function annualStepUnchecked(plan: InputsV2, opening: AnnualState, providers: An
   // attributed to a room ledger. It is refused rather than parked on an
   // unidentified owner, exactly as the RRSP share above is.
   if (plan.people.length > 1 && allocation.voluntary.tfsa > 0 && !householdWorkingTfsaSettlement) return fail('unsupported', 'couple TFSA contributor and room attribution not yet wired')
-  const rrspDestinations = Object.entries(state.byAccount).filter(([, account]) => account.kind === 'rrsp')
+  // Scoped to the contributor, not the whole plan: a couple's voluntary RRSP
+  // share is already refused above, so `self` is the only possible owner
+  // whenever this is reached with a nonzero share. Scoping it explicitly
+  // (rather than counting every RRSP account in the plan) keeps this correct
+  // if a future contributor ever owns more than one RRSP-kind account, or if
+  // the couple refusal above is ever lifted.
+  const rrspDestinations = Object.entries(state.byAccount).filter(([, account]) => account.kind === 'rrsp' && account.ownerId === self.id)
   if (allocation.voluntary.rrsp > 0 && rrspDestinations.length !== 1) return fail('unsupported', 'ambiguous rrsp contribution destination')
+  // Not scoped to a single owner: a couple's non-registered account is
+  // typically jointly held (`ownerId: null`, proportional shares), not owned
+  // by one contributor the way an RRSP or TFSA is, and there is no per-owner
+  // room ledger here to attribute against. Household-wide "exactly one
+  // account" is the right scope; it only needs the fallback below to stop
+  // guessing when that count is wrong, not a narrower owner filter.
   const nonRegDestinations = Object.entries(state.byAccount).filter(([, account]) => account.kind === 'nonReg')
   const accountRows: YearRow['byAccount'] = Object.fromEntries(Object.entries(state.byAccount).map(([id, account]) => [id, {
     opening: account.balance, contribution: 0, withdrawal: 0, returnAmount: 0, closing: account.balance, acb: clone(account.acb), ownerId: account.ownerId,
@@ -915,15 +927,19 @@ function annualStepUnchecked(plan: InputsV2, opening: AnnualState, providers: An
   // clipped and the money is retained visibly in the non-registered account.
   // The statement year drives the addition and the restoration, and both come
   // from the same functions the panel uses, so the two cannot drift.
-  const tfsaDestinations = Object.entries(state.byAccount).filter(([, account]) => account.kind === 'tfsa')
+  // Scoped to the contributor, not the whole plan, for the same reason as the
+  // RRSP destination above: a couple's voluntary TFSA share is already
+  // refused one check up (unless a household working settlement elects each
+  // person's own account explicitly below), so this count only matters for a
+  // single contributor today, but each person's own TFSA-kind accounts are
+  // what should count even if that stops being true later.
+  const tfsaDestinations = Object.entries(state.byAccount).filter(([, account]) => account.kind === 'tfsa' && account.ownerId === self.id)
   if (allocation.voluntary.tfsa > 0 && tfsaDestinations.length !== 1 && !householdWorkingTfsaSettlement) return fail('unsupported', 'ambiguous tfsa contribution destination')
-  const tfsaAccountId = tfsaDestinations.length === 1 ? tfsaDestinations[0][0] : null
   const tfsaLedger: Record<string, TfsaRoomYear> = {}
   for (const person of plan.people) {
     const facts = state.byPerson[person.id]
     const statement = tfsaStatement(plan, person.id)
     const elected = householdWorkingTfsaSettlement?.contributions.find(line => line.ownerId === person.id)
-    const destination = elected?.accountId ?? tfsaAccountId
     const row = tfsaRoomYear({
       personId: person.id, year,
       // The recorded CRA figure is the plan year's own room, exactly as the RRSP
@@ -948,9 +964,19 @@ function annualStepUnchecked(plan: InputsV2, opening: AnnualState, providers: An
         return fail('unsupported', 'household working TFSA: shared room ledger cannot represent exact owner room debit and carry')
     }
     facts.tfsaRoom = row.closingRoom
+    // Each person's own TFSA-kind accounts, resolved fresh per person rather
+    // than reusing a single plan-wide destination: never guess among two or
+    // more, even though today only `self` can reach here with a nonzero line.
+    const personTfsaDestinations = Object.entries(state.byAccount).filter(([, account]) => account.kind === 'tfsa' && account.ownerId === person.id)
+    const personTfsaAccountId = personTfsaDestinations.length === 1 ? personTfsaDestinations[0][0] : null
+    // A household working settlement already names its own account per
+    // person; otherwise fall back to this person's own single TFSA-kind
+    // account, never a household-wide guess among two or more.
+    const destination = elected?.accountId ?? personTfsaAccountId
     for (const line of row.lines) {
       if (line.applied <= 0) continue
-      if (!destination) return fail('unsupported', `TFSA contribution has no account: ${person.id}`)
+      if (!destination) return fail('unsupported', personTfsaDestinations.length > 1
+        ? `ambiguous tfsa contribution destination: ${person.id}` : `TFSA contribution has no account: ${person.id}`)
       accountRows[destination].contribution += line.applied
       state.contributionHistory.push({ id: line.id, accountId: destination, contributorId: person.id, calendarYear: line.calendarYear, amount: line.applied, deductionYear: null })
     }
@@ -991,10 +1017,17 @@ function annualStepUnchecked(plan: InputsV2, opening: AnnualState, providers: An
     const backdated = row.limitations.find(limitation => limitation.code === 'deductionYearBeforeContribution')
     if (backdated) return fail('unsupported', backdated.detail)
     facts.rrspRoom = row.closingRoom
+    // Each person's own plain-RRSP accounts, resolved fresh per person
+    // rather than reusing a single plan-wide destination: never guess among
+    // two or more, even though today only `self` can reach here with a
+    // nonzero line and no scheduled bucket.
+    const personRrspDestinations = Object.entries(state.byAccount).filter(([, account]) => account.kind === 'rrsp' && account.ownerId === person.id)
+    const personRrspAccountId = personRrspDestinations.length === 1 ? personRrspDestinations[0][0] : null
     for (const line of row.lines) {
       if (line.applied <= 0) continue
-      const accountId = bucket?.accountId ?? rrspDestinations[0]?.[0]
-      if (!accountId) return fail('unsupported', `RRSP contribution has no account: ${person.id}`)
+      const accountId = bucket?.accountId ?? personRrspAccountId
+      if (!accountId) return fail('unsupported', personRrspDestinations.length > 1
+        ? `ambiguous rrsp contribution destination: ${person.id}` : `RRSP contribution has no account: ${person.id}`)
       accountRows[accountId].contribution += line.applied
       state.contributionHistory.push({ id: line.id, accountId, contributorId: person.id, calendarYear: line.calendarYear, amount: line.applied, deductionYear: line.deductionYear })
     }
