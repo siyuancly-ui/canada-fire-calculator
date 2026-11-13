@@ -1,5 +1,5 @@
 import type { Account, InputsV2 } from '../engine/model'
-import { derivedAccountId, legacyAccountBalancesMirror, refreshCanonicalFromLegacy } from '../engine/migration'
+import { derivedAccountId, legacyAccountBalancesMirror, legacyExtraAccountsMirror, refreshCanonicalFromLegacy } from '../engine/migration'
 import { legacyFhsaMirror } from '../engine/fhsaPlan'
 import type { AnswerMeta } from '../store'
 import { useStore } from '../store'
@@ -34,10 +34,16 @@ export function commitCanonicalEdit(change: (draft: InputsV2) => void): void {
   // correct combined total on the legacy balance question, not the number
   // that was there before the split was recorded.
   const mirroredBalances = legacyAccountBalancesMirror(draft)
+  // Same reasoning again for any extra registered/non-registered accounts
+  // beyond that ordinary pair: they exist only in the canonical plan, so the
+  // legacy list has to be rebuilt from it after every edit or the next legacy
+  // form edit would rebuild the account list without them.
+  const mirroredExtraAccounts = legacyExtraAccountsMirror(draft)
   const inputs = {
     ...state.inputs,
     ...(mirroredFhsa ? { fhsa: mirroredFhsa } : null),
     balances: { ...state.inputs.balances, ...mirroredBalances },
+    ...mirroredExtraAccounts,
   }
   // Entering each person's amount is how the total gets answered now, not
   // just how it gets split, so the balance question this mirrors has to

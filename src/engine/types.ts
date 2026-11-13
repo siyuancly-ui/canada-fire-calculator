@@ -292,6 +292,44 @@ export interface InvestmentProperty {
   mortgage?: Mortgage
 }
 
+/**
+ * One extra RRSP-family account beyond the household's ordinary self/partner
+ * pair (`balances.rrsp`, still split the existing way): a second account for
+ * a person who holds, say, both a regular RRSP and a separate spousal RRSP,
+ * or two regular RRSPs at different institutions. `owner` is the role, not a
+ * canonical id, the same way `LockedRetirement.owner` already works — the
+ * canonical id is resolved during migration. The RRIF-only fields mirror the
+ * ones already tracked on the canonical `Account` for a converted account.
+ */
+export interface RegisteredAccountInput {
+  /** Stable identity for canonical migration and list edits. */
+  id?: string
+  kind: 'rrsp' | 'spousalRrsp' | 'rrif'
+  owner: 'self' | 'partner'
+  balance: number
+  /** RRIF only: the calendar year this account was opened. */
+  openedYear?: number | null
+  /** RRIF only: the CRA minimum-factor chart category. */
+  rrifFactorCategory?: 'qualifying' | 'allOther' | null
+  /** RRIF only, couples only: whose age the minimum is computed from, if elected at opening. */
+  rrifElectedOwner?: 'self' | 'partner' | null
+}
+
+/**
+ * One extra non-registered account beyond the household's ordinary
+ * self/partner pair (`balances.nonReg`/`nonRegBook`): each person's
+ * non-registered holdings are tracked as their own account, with their own
+ * cost base, rather than one jointly held account split by percentage.
+ */
+export interface NonRegisteredAccountInput {
+  /** Stable identity for canonical migration and list edits. */
+  id?: string
+  owner: 'self' | 'partner'
+  balance: number
+  /** adjusted cost base (book value) of this account's holdings */
+  acb: number
+}
+
 export interface Inputs {
   currentAge: number
   fireAge: number
@@ -371,6 +409,10 @@ export interface Inputs {
   lockedRetirement?: LockedRetirement | null
   /** children for CCB purposes; only pays out from FIRE age on (see Child) */
   children?: Child[] | null
+  /** Extra RRSP-family accounts beyond the ordinary self/partner pair in `balances.rrsp`. */
+  registeredAccounts?: RegisteredAccountInput[]
+  /** Extra non-registered accounts beyond the ordinary self/partner pair in `balances.nonReg`. */
+  nonRegisteredAccounts?: NonRegisteredAccountInput[]
 }
 
 /**

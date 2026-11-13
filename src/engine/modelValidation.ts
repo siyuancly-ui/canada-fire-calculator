@@ -147,6 +147,27 @@ export function assertLegacyInputs(value: unknown): asserts value is Inputs {
     requireShape(Array.isArray(input.children), 'legacy.children')
     input.children.forEach((child, index) => { requireShape(object(child), `legacy.children.${index}`); amount(child.age, `children.${index}.age`) })
   }
+  if (input.registeredAccounts != null) {
+    requireShape(Array.isArray(input.registeredAccounts), 'legacy.registeredAccounts')
+    input.registeredAccounts.forEach((item, index) => {
+      requireShape(object(item), `legacy.registeredAccounts.${index}`)
+      requireShape(['rrsp', 'spousalRrsp', 'rrif'].includes(item.kind), `legacy.registeredAccounts.${index}.kind`)
+      requireShape(['self', 'partner'].includes(item.owner), `legacy.registeredAccounts.${index}.owner`)
+      amount(item.balance, `registeredAccounts.${index}.balance`)
+      if (item.openedYear != null) optionalAmount(item.openedYear, `registeredAccounts.${index}.openedYear`)
+      if (item.rrifFactorCategory != null) requireShape(['qualifying', 'allOther'].includes(item.rrifFactorCategory), `legacy.registeredAccounts.${index}.rrifFactorCategory`)
+      if (item.rrifElectedOwner != null) requireShape(['self', 'partner'].includes(item.rrifElectedOwner), `legacy.registeredAccounts.${index}.rrifElectedOwner`)
+    })
+  }
+  if (input.nonRegisteredAccounts != null) {
+    requireShape(Array.isArray(input.nonRegisteredAccounts), 'legacy.nonRegisteredAccounts')
+    input.nonRegisteredAccounts.forEach((item, index) => {
+      requireShape(object(item), `legacy.nonRegisteredAccounts.${index}`)
+      requireShape(['self', 'partner'].includes(item.owner), `legacy.nonRegisteredAccounts.${index}.owner`)
+      amount(item.balance, `nonRegisteredAccounts.${index}.balance`)
+      amount(item.acb, `nonRegisteredAccounts.${index}.acb`)
+    })
+  }
 }
 
 /** Reject incomplete or cross-wired v11 snapshots before Zustand hydration. */
