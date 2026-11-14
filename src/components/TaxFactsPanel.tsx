@@ -9,7 +9,7 @@ import { TFSA_BLOCKING, previewTfsaRoomYear, tfsaStatement, type TfsaWithdrawalL
 import { FHSA_BLOCKING, activeFhsaAccounts, fhsaStatementHistory, ownFhsaAccount, previewFhsaRoomYear } from '../engine/fhsa'
 import { fhsaPlanRowId, fhsaScheduledContributions, plannedFhsaYearTotal } from '../engine/fhsaPlan'
 import { attributeSpousalPayment, resolveSpousalPlan } from '../engine/spousalAttribution'
-import { commitCanonicalEdit, commitRegisteredRowEdit, useCanonicalPlan } from '../forms/canonicalEdit'
+import { commitAccountEdit, commitCanonicalEdit, useCanonicalPlan } from '../forms/canonicalEdit'
 import { registeredTypeAccounts } from '../guided/accountFacts'
 import { CommitNumberInput, NumberInput } from './NumberInput'
 import { useCad } from '../format'
@@ -871,14 +871,19 @@ export function setQcAnnualCoverage(draft: InputsV2, personId: string, status: Q
   draft.taxProfile.qcDrugCoverage = applyQcAnnualCoverage(draft.taxProfile.qcDrugCoverage, personId, status)
 }
 
-/** Registered-account type and, for a RRIF, the facts its minimum needs. */
+/** Registered-account type and, for a RRIF, the facts its minimum needs. Self's
+ * and a recorded partner half of a split are shown and edited as two entirely
+ * separate rows: a couple is never required to give them the same type. */
 export function RegisteredAccountRows({ plan }: { plan: InputsV2 }) {
   const { t } = useTranslation()
+  const label = usePersonLabel()
   const people = plan.people
   const partner = people.find(person => person.role === 'partner')
   return <>{registeredTypeAccounts(plan).map(account => {
-    const setRow = (change: (item: Account) => void) => commitRegisteredRowEdit(account.id, change)
+    const setRow = (change: (item: Account) => void) => commitAccountEdit(account.id, change)
+    const owner = people.find(person => person.id === account.ownerId)
     return <div className="tax-facts-row" key={account.id}>
+      {partner && <div className="tax-facts-row-head"><strong>{label(owner)}</strong></div>}
       <Field>{t('be11.registeredType')}
         <select data-testid={`registered-type-${account.id}`} value={account.kind} onChange={event => setRow(item => {
           item.kind = event.target.value as 'rrsp' | 'spousalRrsp' | 'rrif' | 'lif'
@@ -886,7 +891,7 @@ export function RegisteredAccountRows({ plan }: { plan: InputsV2 }) {
       </Field>
       {account.kind === 'rrif' && <>
         <Field>{t('be11.rrifOpenedYear')}
-          <CommitNumberInput testId="rrif-opened-year" grouping={false}
+          <CommitNumberInput testId={`rrif-opened-year-${account.id}`} grouping={false}
             value={account.openedYear.status === 'known' ? account.openedYear.value : null}
             onCommit={year => {
               if (year !== null && (!Number.isInteger(year) || year < 1950 || year > 2200)) return
@@ -911,7 +916,7 @@ export function RegisteredAccountRows({ plan }: { plan: InputsV2 }) {
             target="_blank" rel="noopener noreferrer">{t('be11.rrifFactorSource')}</a>
         </p>
         {partner && <Field>{t('be11.rrifAgeElection')}
-          <select data-testid="rrif-age-election" value={account.rrifAgeElection?.personId ?? ''}
+          <select data-testid={`rrif-age-election-${account.id}`} value={account.rrifAgeElection?.personId ?? ''}
             onChange={event => setRow(item => { item.rrifAgeElection = event.target.value
               ? { personId: event.target.value, electedAtOpening: true } : null })}>
             <option value="">{t('be11.noElection')}</option>{people.map(person => <option key={person.id} value={person.id}>{t(person.role === 'self' ? 'be11.self' : 'be11.partner')}</option>)}

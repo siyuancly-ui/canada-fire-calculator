@@ -1029,6 +1029,7 @@
       "fhsa": "FHSA",
       "locked": "Locked retirement account"
     },
+    "accountOwnerHeading": "{{account}} ({{person}})",
     "accountRoles": {
       "tfsa": "After-tax money grows and can be withdrawn tax-free—useful for flexible retirement spending.",
       "rrsp": "Contributions may reduce tax now; growth is tax-deferred and RRSP/RRIF withdrawals are taxable income.",

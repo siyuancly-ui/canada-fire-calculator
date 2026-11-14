@@ -1029,6 +1029,7 @@
       "fhsa": "FHSA 首套房储蓄账户",
       "locked": "锁定退休账户"
     },
+    "accountOwnerHeading": "{{account}}（{{person}}）",
     "accountRoles": {
       "tfsa": "税后资金在账户内免税增长，提款也不纳税，适合灵活支付退休生活费。",
       "rrsp": "供款通常可抵扣当年收入，账户内延税增长；从RRSP或RRIF提款时计入应税收入。",

@@ -4,7 +4,7 @@ import { refreshCanonicalFromLegacy } from '../engine/migration'
 import type { AnswerMeta } from '../store'
 import type { QuestionDefinition } from './schema'
 import { accountOwnershipComplete, propertyOwnershipComplete, qcCoverageComplete } from './householdFacts'
-import { earnedIncomeComplete, hasRecordedRegisteredType, rrifDetailsComplete } from './accountFacts'
+import { earnedIncomeComplete, hasRecordedRegisteredType, registeredTypeAccounts, rrifDetailsComplete } from './accountFacts'
 import { fhsaRoomComplete, pensionSplitRecorded, rrspRoomComplete, spousalHistoryComplete, tfsaRoomComplete } from './taxDetails'
 import { worksheetTotal } from './spending'
 
@@ -64,7 +64,14 @@ export function pageIsComplete(definition: QuestionDefinition, state: PageState)
   if (definition.id === 'housing.ownership') return propertyOwnershipComplete(householdPlan(state))
   // FE-43 B: optional facts, answered once recorded (or explicitly confirmed).
   if (definition.id === 'saving.earned') return earnedIncomeComplete(householdPlan(state))
-  if (definition.id === 'account.rrsp.type') return state.questionAnswers['account.rrsp.type'] !== undefined || hasRecordedRegisteredType(householdPlan(state))
+  // Each account confirms independently (see RegisteredTypeQuestion); the
+  // page is answered once every account's own type has been confirmed or
+  // already is not the plain-RRSP default.
+  if (definition.id === 'account.rrsp.type') {
+    const plan = householdPlan(state)
+    return registeredTypeAccounts(plan).every(account =>
+      state.questionAnswers[`account.rrsp.type:${account.id}`] !== undefined || account.kind !== 'rrsp') || hasRecordedRegisteredType(plan)
+  }
   if (definition.id === 'account.rrif.details') return rrifDetailsComplete(householdPlan(state))
   // FE-39: on the category path the total is answered once the categories'
   // sum is the recorded retirement spending.

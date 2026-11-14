@@ -1029,6 +1029,7 @@
       "fhsa": "CELIAPP",
       "locked": "Compte de retraite immobilisé"
     },
+    "accountOwnerHeading": "{{account}} ({{person}})",
     "accountRoles": {
       "tfsa": "L’argent après impôt fructifie et se retire sans impôt, ce qui donne de la souplesse à la retraite.",
       "rrsp": "Les cotisations peuvent réduire l’impôt maintenant; la croissance est différée et les retraits REER/FERR sont imposables.",

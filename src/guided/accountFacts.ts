@@ -3,11 +3,11 @@ import type { Account, InputsV2 } from '../engine/model'
 export const REGISTERED_TYPE_KINDS = ['rrsp', 'spousalRrsp', 'rrif', 'lif'] as const
 export type RegisteredTypeKind = typeof REGISTERED_TYPE_KINDS[number]
 
-/** Registered accounts whose type can be recorded: one row per account, the
- * recorded partner half always moves with its base row. */
+/** Registered accounts whose type can be recorded: one row per actual
+ * account, self's and a recorded partner half each shown and edited
+ * independently -- a couple's two accounts are not required to share a type. */
 export function registeredTypeAccounts(plan: InputsV2): Account[] {
-  return plan.accounts.filter(account =>
-    (REGISTERED_TYPE_KINDS as readonly string[]).includes(account.kind) && !account.id.endsWith(':partner'))
+  return plan.accounts.filter(account => (REGISTERED_TYPE_KINDS as readonly string[]).includes(account.kind))
 }
 
 /** Whether a type other than a plain RRSP has been recorded anywhere. */

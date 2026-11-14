@@ -51,7 +51,7 @@ test('choosing RRIF adds its own page; the facts are shared with professional mo
 
   await chooseMode(page, 'professional')
   await expect(page.getByTestId('registered-type-legacy:account:rrsp')).toHaveValue('rrif')
-  await expect(page.getByTestId('rrif-opened-year')).toHaveValue('2024')
+  await expect(page.getByTestId('rrif-opened-year-legacy:account:rrsp')).toHaveValue('2024')
   await expect(page.getByTestId('rrif-factor-category-legacy:account:rrsp')).toHaveValue('allOther')
   // Back to a plain RRSP in professional mode removes the guided RRIF page.
   await (await prepareProfessionalTarget(page.getByTestId('registered-type-legacy:account:rrsp'))).selectOption('rrsp')

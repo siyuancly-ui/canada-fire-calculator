@@ -1,8 +1,7 @@
 import { Field, Button } from '../../ui'
 import { useTranslation } from 'react-i18next'
-import type { Account, InputsV2 } from '../../engine/model'
-import { derivedAccountId } from '../../engine/migration'
-import { commitCanonicalEdit, commitRegisteredRowEdit } from '../../forms/canonicalEdit'
+import type { InputsV2 } from '../../engine/model'
+import { commitAccountEdit, commitCanonicalEdit } from '../../forms/canonicalEdit'
 import { REGISTERED_TYPE_KINDS, registeredTypeAccounts, type RegisteredTypeKind } from '../../guided/accountFacts'
 import { useStore } from '../../store'
 import { useCad } from '../../format'
@@ -11,12 +10,6 @@ import { accountNameKey, usePersonLabel } from '../TaxFactsPanel'
 import { CardChoices } from './CardChoices'
 
 const LOCKED_ACCOUNT_ID = 'legacy:account:locked'
-
-/** The household total of one registered row: the base account plus its recorded partner half. */
-function rowTotal(plan: InputsV2, account: Account): number {
-  return plan.accounts.filter(item => item.id === account.id || item.id === derivedAccountId(account.id))
-    .reduce((sum, item) => sum + item.balance, 0)
-}
 
 /** Guided employment income: one optional amount per person; blank stays unknown. */
 export function EarnedIncomeQuestion({ plan }: { plan: InputsV2 }) {
@@ -56,7 +49,11 @@ export function EarnedIncomeQuestion({ plan }: { plan: InputsV2 }) {
 export function RegisteredTypeQuestion({ plan }: { plan: InputsV2 }) {
   const { t } = useTranslation()
   const cad = useCad()
-  const answered = useStore(state => state.questionAnswers['account.rrsp.type'] !== undefined)
+  const label = usePersonLabel()
+  // Each account confirms independently: a couple's two accounts are shown
+  // and answered separately, so touching one must never mark the other
+  // (still at the plain-RRSP default) as if it had been confirmed too.
+  const questionAnswers = useStore(state => state.questionAnswers)
   const setQuestionAnswer = useStore(state => state.setQuestionAnswer)
   const couple = plan.people.some(person => person.role === 'partner')
   return <div className="ownership-checklist" data-testid="guided-registered-type">
@@ -64,18 +61,20 @@ export function RegisteredTypeQuestion({ plan }: { plan: InputsV2 }) {
       const locked = account.id === LOCKED_ACCOUNT_ID
       const kinds = REGISTERED_TYPE_KINDS.filter(kind => kind === account.kind || kind === 'rrsp' || kind === 'rrif' ||
         kind === 'spousalRrsp' && couple || kind === 'lif' && locked)
-      const confirmed = answered || account.kind !== 'rrsp'
+      const answerKey = `account.rrsp.type:${account.id}`
+      const confirmed = questionAnswers[answerKey] !== undefined || account.kind !== 'rrsp'
+      const name = t(`questionnaire.accountNames.${locked ? 'locked' : accountNameKey(account.kind)}`)
       return <div className="ownership-row" key={account.id}>
         <div className="ownership-row-head">
-          <strong>{t(`questionnaire.accountNames.${locked ? 'locked' : accountNameKey(account.kind)}`)}</strong>
-          <span>{cad(rowTotal(plan, account))}</span>
+          <strong>{couple ? t('questionnaire.accountOwnerHeading', { account: name, person: label(plan.people.find(person => person.id === account.ownerId)) }) : name}</strong>
+          <span>{cad(account.balance)}</span>
         </div>
         <CardChoices<RegisteredTypeKind> name={`registered-type-${account.id}`} testId={`registered-type-${account.id}`}
           value={confirmed ? account.kind as RegisteredTypeKind : undefined}
           options={kinds.map(kind => ({ value: kind, label: t(`questionnaire.accountType.${kind}`), detail: t(`questionnaire.accountType.${kind}Detail`) }))}
           onChange={kind => {
-            setQuestionAnswer('account.rrsp.type', 'confirmed')
-            if (kind !== account.kind) commitRegisteredRowEdit(account.id, item => { item.kind = kind })
+            setQuestionAnswer(answerKey, 'confirmed')
+            if (kind !== account.kind) commitAccountEdit(account.id, item => { item.kind = kind })
           }} />
       </div>
     })}
@@ -92,10 +91,11 @@ export function RrifDetailsQuestion({ plan }: { plan: InputsV2 }) {
     {registeredTypeAccounts(plan).filter(account => account.kind === 'rrif').map(account => {
       const opened = account.openedYear.status === 'known' ? account.openedYear.value : null
       const category = account.rrifFactorCategory?.status === 'known' ? account.rrifFactorCategory.value : 'unknown'
+      const name = t(`questionnaire.accountNames.${account.id === LOCKED_ACCOUNT_ID ? 'locked' : accountNameKey(account.kind)}`)
       return <div className="ownership-row" key={account.id}>
         <div className="ownership-row-head">
-          <strong>{t(`questionnaire.accountNames.${account.id === LOCKED_ACCOUNT_ID ? 'locked' : accountNameKey(account.kind)}`)}</strong>
-          <span>{cad(rowTotal(plan, account))}</span>
+          <strong>{couple ? t('questionnaire.accountOwnerHeading', { account: name, person: label(plan.people.find(person => person.id === account.ownerId)) }) : name}</strong>
+          <span>{cad(account.balance)}</span>
         </div>
         <Field as="div" className="question-answer">
           <label htmlFor={`rrif-opened-${account.id}`}>{t('questionnaire.rrif.openedYear')}</label>
@@ -105,7 +105,7 @@ export function RrifDetailsQuestion({ plan }: { plan: InputsV2 }) {
               // Partial years while typing are ignored; blank clears the fact.
               if (year !== null && (!Number.isInteger(year) || year < 1950 || year > 2200)) return
               if (year === opened) return
-              commitRegisteredRowEdit(account.id, item => { item.openedYear = year === null
+              commitAccountEdit(account.id, item => { item.openedYear = year === null
                 ? { status: 'unknown', reason: 'RRIF opening year not supplied' } : { status: 'known', value: year } })
             }} />
         </Field>
@@ -116,7 +116,7 @@ export function RrifDetailsQuestion({ plan }: { plan: InputsV2 }) {
             { value: 'allOther', label: t('be11.rrifAllOther'), detail: t('questionnaire.rrif.allOtherDetail') },
             { value: 'unknown', label: t('questionnaire.rrif.notConfirmed') },
           ]}
-          onChange={value => commitRegisteredRowEdit(account.id, item => { item.rrifFactorCategory = value === 'unknown'
+          onChange={value => commitAccountEdit(account.id, item => { item.rrifFactorCategory = value === 'unknown'
             ? { status: 'unknown', reason: 'RRIF factor qualification not confirmed' } : { status: 'known', value } })} />
         <p className="hint">{t('be11.rrifFactorHelp')}{' '}
           <a href="https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/completing-slips-summaries/t4rsp-t4rif-information-returns/payments/chart-prescribed-factors.html"
@@ -130,7 +130,7 @@ export function RrifDetailsQuestion({ plan }: { plan: InputsV2 }) {
               { value: 'none', label: t('be11.noElection') },
               ...plan.people.map(person => ({ value: person.id, label: t('questionnaire.rrif.electedAge', { person: label(person) }) })),
             ]}
-            onChange={value => commitRegisteredRowEdit(account.id, item => {
+            onChange={value => commitAccountEdit(account.id, item => {
               item.rrifAgeElection = value === 'none' ? null : { personId: value, electedAtOpening: true }
             })} />
         </>}
