@@ -1,5 +1,5 @@
 import type { Account, InputsV2 } from '../engine/model'
-import { derivedAccountId, legacyAccountBalancesMirror, legacyExtraAccountsMirror, refreshCanonicalFromLegacy } from '../engine/migration'
+import { legacyAccountBalancesMirror, legacyExtraAccountsMirror, refreshCanonicalFromLegacy } from '../engine/migration'
 import { legacyFhsaMirror } from '../engine/fhsaPlan'
 import type { AnswerMeta } from '../store'
 import { useStore } from '../store'
@@ -62,11 +62,11 @@ export function commitCanonicalEdit(change: (draft: InputsV2) => void): void {
   state.commitPlan({ inputs, canonical: draft, answerMeta, draftByField: state.draftByField })
 }
 
-/** Apply one change to a registered account and its recorded partner half, so
- * a split account always keeps one type and one set of RRIF facts. */
-export function commitRegisteredRowEdit(accountId: string, change: (item: Account) => void): void {
-  const rowIds = [accountId, derivedAccountId(accountId)]
-  commitCanonicalEdit(draft => { for (const item of draft.accounts) if (rowIds.includes(item.id)) change(item) })
+/** Apply one change to a single account: its type, or one of a RRIF's own
+ * facts. Self's and a recorded partner half of a split are two separate
+ * accounts and are never required to share a type or RRIF facts. */
+export function commitAccountEdit(accountId: string, change: (item: Account) => void): void {
+  commitCanonicalEdit(draft => { const item = draft.accounts.find(candidate => candidate.id === accountId); if (item) change(item) })
 }
 
 /** The recorded canonical plan, or the one the current form would migrate to. */

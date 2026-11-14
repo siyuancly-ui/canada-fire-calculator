@@ -480,22 +480,30 @@ test('the registered-type control is present in every ownership state in both en
     .toMatchObject([{ id: 'legacy:account:rrsp', ownerId: 'legacy:person:partner' }])
   await page.getByTestId('owner-legacy:account:locked').selectOption('legacy:person:partner')
   await expect(page.getByTestId('registered-type-legacy:account:locked')).toBeVisible()
-  // Two-way split: exactly one control per row, and it edits both accounts.
+  // Two-way split: self and partner each get their own control, and typing a
+  // type on one never touches the other.
   await page.getByTestId('account-self-amount-legacy:account:rrsp').fill('300000')
   await page.getByTestId('account-partner-amount-legacy:account:rrsp').fill('200000')
   await page.getByTestId('account-partner-amount-legacy:account:rrsp').blur()
   await expect(page.getByTestId('registered-type-legacy:account:rrsp')).toBeVisible()
-  expect(await page.locator('[data-testid^="registered-type-"]').count()).toBe(2)
+  await expect(page.getByTestId('registered-type-legacy:account:rrsp:partner')).toBeVisible()
+  expect(await page.locator('[data-testid^="registered-type-"]').count()).toBe(3)
   await page.getByTestId('registered-type-legacy:account:rrsp').selectOption('spousalRrsp')
-  const kinds = await page.evaluate(() => JSON.parse(localStorage.getItem('fire-inputs')!).state.canonical.accounts
+  const kinds = await page.evaluate(() => Object.fromEntries(JSON.parse(localStorage.getItem('fire-inputs')!).state.canonical.accounts
     .filter((account: { id: string }) => ['legacy:account:rrsp', 'legacy:account:rrsp:partner'].includes(account.id))
-    .map((account: { kind: string }) => account.kind))
-  expect(kinds.sort()).toEqual(['spousalRrsp', 'spousalRrsp'])
-  // Guided mode shows the same types in every state, on the account-type page.
+    .map((account: { id: string; kind: string }) => [account.id, account.kind])))
+  expect(kinds).toEqual({ 'legacy:account:rrsp': 'spousalRrsp', 'legacy:account:rrsp:partner': 'rrsp' })
+  // Guided mode shows the same independent types, on the account-type page.
   await page.getByRole('button', { name: 'Guided', exact: true }).click()
   await page.goto('/#/guided/assets/account.rrsp.type')
   await expect(page.getByTestId('registered-type-legacy:account:rrsp-spousalRrsp')).toBeChecked()
+  // Partner's account is still the plain-RRSP default, shown unselected: an
+  // untouched default is never treated as the same confirmed answer as self's row.
+  await expect(page.getByTestId('registered-type-legacy:account:rrsp:partner').locator('input:checked')).toHaveCount(0)
   await expect(page.getByTestId('registered-type-legacy:account:locked-lif')).toBeChecked()
+  expect(await page.locator('[data-testid="guided-registered-type"] .ownership-row').count()).toBe(3)
+  // Reassigning the split to 100% partner collapses it back to one account,
+  // which keeps the base id and self's recorded type (spousalRrsp).
   await page.goto('/#/guided/assets/assets.ownership')
   await page.getByTestId('owner-choice-legacy:account:rrsp-partner').check()
   await page.goto('/#/guided/assets/account.rrsp.type')

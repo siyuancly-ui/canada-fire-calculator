@@ -41,10 +41,10 @@ describe('FE-43 B guided income and account-type pages', () => {
     expect(hasRecordedRegisteredType(null)).toBe(false)
   })
 
-  it('list one type row per account, never the partner half of a split', () => {
+  it('lists one type row per actual account, including a recorded partner half of a split', () => {
     const plan = refreshCanonicalFromLegacy(null, couple)
     plan.accounts.push({ ...structuredClone(plan.accounts.find(account => account.id === 'legacy:account:rrsp')!), id: 'legacy:account:rrsp:partner' })
-    expect(registeredTypeAccounts(plan).map(account => account.id)).toEqual(['legacy:account:rrsp'])
+    expect(registeredTypeAccounts(plan).map(account => account.id).sort()).toEqual(['legacy:account:rrsp', 'legacy:account:rrsp:partner'])
   })
 
   it('read employment income as answered only when every person has an amount', () => {
@@ -73,7 +73,7 @@ describe('FE-43 B guided income and account-type pages', () => {
     const plan = refreshCanonicalFromLegacy(null, DEFAULT_INPUTS)
     const type = pageById('account.rrsp.type')!
     expect(pageIsComplete(type, state(DEFAULT_INPUTS, plan))).toBe(false)
-    expect(pageIsComplete(type, state(DEFAULT_INPUTS, plan, { 'account.rrsp.type': 'confirmed' }))).toBe(true)
+    expect(pageIsComplete(type, state(DEFAULT_INPUTS, plan, { 'account.rrsp.type:legacy:account:rrsp': 'confirmed' }))).toBe(true)
     const spousal = structuredClone(plan)
     spousal.accounts.find(account => account.kind === 'rrsp')!.kind = 'spousalRrsp'
     expect(pageIsComplete(type, state(DEFAULT_INPUTS, spousal))).toBe(true)

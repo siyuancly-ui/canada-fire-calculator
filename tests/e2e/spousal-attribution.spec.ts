@@ -204,8 +204,8 @@ test('a recorded spousal history stays visible and attributed after the type swi
   // The seeded account reaches age 72 during the year, i.e. January 1 age 71,
   // so the post-1986 factor category is required. `allOther` is 0.0528, and
   // 100,000 * 0.0528 = a 5,280 minimum.
-  await page.getByTestId('rrif-opened-year').fill(String(year - 1))
-  await page.getByTestId('rrif-opened-year').blur()
+  await page.getByTestId(`rrif-opened-year-${ACCOUNT}`).fill(String(year - 1))
+  await page.getByTestId(`rrif-opened-year-${ACCOUNT}`).blur()
   await page.getByTestId(`rrif-factor-category-${ACCOUNT}`).selectOption('allOther')
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fire-inputs')!).state.canonical)
   expect(saved.accounts.find((account: { id: string }) => account.id === ACCOUNT).kind).toBe('rrif')
