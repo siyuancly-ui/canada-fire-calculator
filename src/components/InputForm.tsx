@@ -428,6 +428,99 @@ export function InputForm() {
         <Num field="nonRegBook" label={t('nonRegBook')} value={inputs.nonRegBook} step={5000} issue={issueFor('nonRegBook')} onChange={(v) => set({ nonRegBook: v })} />
         <p className="hint"><Jargon text={t('nonRegBookHint')} /></p>
 
+        <p className="subhead">{t('extraRegisteredAccounts')}</p>
+        <p className="hint"><Jargon text={t('extraRegisteredAccountsHint')} /></p>
+        {(inputs.registeredAccounts ?? []).map((ra, i) => {
+          const patch = (part: Partial<typeof ra>) => {
+            const next = [...(inputs.registeredAccounts ?? [])]
+            next[i] = { ...ra, ...part }
+            set({ registeredAccounts: next })
+          }
+          return (
+            <div className="property-card" key={ra.id ?? i}>
+              <p className="subhead property-head">
+                <Jargon text={t('rrsp')} /> #{i + 2}
+                <button type="button" className="remove-item"
+                  onClick={() => {
+                    set({ registeredAccounts: (inputs.registeredAccounts ?? []).filter((_, j) => j !== i) })
+                    track('remove_registered_account')
+                  }}
+                >
+                  {t('removeItem')}
+                </button>
+              </p>
+              {inputs.partner && <label className="field">
+                <span>{t('lockedRetirementOwner')}</span>
+                <select value={ra.owner} onChange={(e) => patch({ owner: e.target.value as 'self' | 'partner' })}>
+                  <option value="self">{t('benefitsSelf')}</option>
+                  <option value="partner">{t('partnerSection')}</option>
+                </select>
+              </label>}
+              <Num label={t('rrsp')} value={ra.balance} step={5000}
+                issue={issueFor(`registeredAccounts.${i}.balance`)}
+                onChange={(v) => patch({ balance: v })} />
+            </div>
+          )
+        })}
+        <div className="add-buttons">
+          <button type="button" className="add-item"
+            onClick={() => {
+              set({ registeredAccounts: [...(inputs.registeredAccounts ?? []), { owner: 'self' as const, kind: 'rrsp' as const, balance: 0 }] })
+              track('add_registered_account')
+            }}
+          >
+            {t('addRegisteredAccount')}
+          </button>
+        </div>
+
+        <p className="subhead">{t('extraNonRegisteredAccounts')}</p>
+        <p className="hint"><Jargon text={t('extraNonRegisteredAccountsHint')} /></p>
+        {(inputs.nonRegisteredAccounts ?? []).map((na, i) => {
+          const patch = (part: Partial<typeof na>) => {
+            const next = [...(inputs.nonRegisteredAccounts ?? [])]
+            next[i] = { ...na, ...part }
+            set({ nonRegisteredAccounts: next })
+          }
+          return (
+            <div className="property-card" key={na.id ?? i}>
+              <p className="subhead property-head">
+                <Jargon text={t('nonReg')} /> #{i + 2}
+                <button type="button" className="remove-item"
+                  onClick={() => {
+                    set({ nonRegisteredAccounts: (inputs.nonRegisteredAccounts ?? []).filter((_, j) => j !== i) })
+                    track('remove_non_registered_account')
+                  }}
+                >
+                  {t('removeItem')}
+                </button>
+              </p>
+              {inputs.partner && <label className="field">
+                <span>{t('lockedRetirementOwner')}</span>
+                <select value={na.owner} onChange={(e) => patch({ owner: e.target.value as 'self' | 'partner' })}>
+                  <option value="self">{t('benefitsSelf')}</option>
+                  <option value="partner">{t('partnerSection')}</option>
+                </select>
+              </label>}
+              <Num label={t('nonReg')} value={na.balance} step={5000}
+                issue={issueFor(`nonRegisteredAccounts.${i}.balance`)}
+                onChange={(v) => patch({ balance: v })} />
+              <Num label={t('nonRegBook')} value={na.acb} step={5000}
+                issue={issueFor(`nonRegisteredAccounts.${i}.acb`)}
+                onChange={(v) => patch({ acb: v })} />
+            </div>
+          )
+        })}
+        <div className="add-buttons">
+          <button type="button" className="add-item"
+            onClick={() => {
+              set({ nonRegisteredAccounts: [...(inputs.nonRegisteredAccounts ?? []), { owner: 'self' as const, balance: 0, acb: 0 }] })
+              track('add_non_registered_account')
+            }}
+          >
+            {t('addNonRegisteredAccount')}
+          </button>
+        </div>
+
         <details onToggle={(e) => e.currentTarget.open && track('panel_open', { panel: 'tax_drag' })}>
           <summary><Jargon text={t('nonRegTaxTitle')} /></summary>
           <p className="hint"><Jargon text={t('nonRegYieldHint')} /></p>
