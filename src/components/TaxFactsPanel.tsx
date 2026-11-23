@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Account, InputsV2, Known, Person, QcDrugCoverage } from '../engine/model'
+import type { Account, Contribution, InputsV2, Known, Person, QcDrugCoverage } from '../engine/model'
 import { applyAccountSplit, applyPropertySplit, derivedAccountId, splitAmountsMatch } from '../engine/migration'
 import { applyQcAnnualCoverage, qcCoverageAnnualStatus, qcCoverageUniform } from '../engine/quebecTax'
 import { ownRrspAccount, previewRrspRoomYear } from '../engine/rrspRoom'
@@ -123,20 +123,42 @@ export function RrspRoomRow({ person, plan, onEdit, guided = false }: { person: 
   const planned = plan.contributions.find(contribution => contribution.contributorId === person.id &&
     contribution.calendarYear === plan.baseYear && contribution.accountId === resolved.accountId)
   const planId = `be12:${person.id}:${resolved.accountId}:${plan.baseYear}`
-  const writePlanned = (amount: number | null, deductLater: boolean) => {
-    if (!resolved.accountId) return
+  // Shared by the single-account case and each row of the multi-account case
+  // below: a plain RRSP contribution is always keyed by its own accountId, so
+  // the only thing that differs per row is which account and which record id.
+  const writeContribution = (accountId: string, id: string, amount: number | null, deductLater: boolean) => {
     onEdit(draft => {
-      const existing = draft.contributions.find(contribution => contribution.id === planId)
+      const existing = draft.contributions.find(contribution => contribution.id === id)
       if (amount === null || amount <= 0) {
-        draft.contributions = draft.contributions.filter(contribution => contribution.id !== planId)
+        draft.contributions = draft.contributions.filter(contribution => contribution.id !== id)
         return
       }
       const deductionYear = deductLater ? draft.baseYear + 1 : null
       if (existing) { existing.amount = amount; existing.deductionYear = deductionYear; return }
-      draft.contributions.push({ id: planId, accountId: resolved.accountId!, contributorId: person.id,
+      draft.contributions.push({ id, accountId, contributorId: person.id,
         calendarYear: draft.baseYear, amount, deductionYear, provenance: { origin: 'user', sourceYear: draft.baseYear } })
     })
   }
+  const writePlanned = (amount: number | null, deductLater: boolean) => {
+    if (!resolved.accountId) return
+    writeContribution(resolved.accountId, planId, amount, deductLater)
+  }
+  const ownedRrspAccounts = plan.accounts.filter(account => account.kind === 'rrsp' && account.ownerId === person.id)
+  const plannedControls = (testIdSuffix: string, rowPlanned: Contribution | undefined, write: (amount: number | null, deductLater: boolean) => void) => <>
+    <label>{t('be12.planned')}
+      <CommitNumberInput testId={`rrsp-planned-${testIdSuffix}`} value={rowPlanned?.amount ?? null}
+        placeholder={t('be12.zero')}
+        onCommit={amount => {
+          if (amount !== null && (!Number.isFinite(amount) || amount < 0)) return
+          write(amount, rowPlanned?.deductionYear !== null && rowPlanned?.deductionYear !== undefined)
+        }} />
+    </label>
+    <label className="hint">{t('be12.deductLater')}
+      <input type="checkbox" data-testid={`rrsp-deduct-later-${testIdSuffix}`}
+        checked={rowPlanned !== undefined && rowPlanned.deductionYear !== null}
+        onChange={event => write(rowPlanned?.amount ?? 0, event.target.checked)} />
+    </label>
+  </>
   // One shared preview with the kernel: the statement arithmetic, the recorded
   // rows and the resolved savings-split RRSP share are the same computation
   // `annualStep` prices, so the panel cannot show a partial ledger (B1). The
@@ -164,23 +186,21 @@ export function RrspRoomRow({ person, plan, onEdit, guided = false }: { person: 
     {opening.overContribution > 0 && <p className="hint" role="status" data-testid={`rrsp-over-contribution-${role}`}>
       {t('be12.overContribution', { amount: money(opening.overContribution) })}</p>}
     {resolved.ambiguous
-      ? <p className="hint" role="status" data-testid={`rrsp-no-account-${role}`}>{t('be12.ambiguousAccount')}</p>
+      ? <div data-testid={`rrsp-planned-per-account-${role}`}>
+          <p className="hint">{t('be12.perAccountExplanation')}</p>
+          {ownedRrspAccounts.map((account, index) => {
+            const accountPlanned = plan.contributions.find(contribution => contribution.contributorId === person.id &&
+              contribution.calendarYear === plan.baseYear && contribution.accountId === account.id)
+            const accountPlanId = `be12:${person.id}:${account.id}:${plan.baseYear}`
+            return <div className="ownership-row" key={account.id}>
+              <p className="ownership-row-head"><strong>{t('be12.accountLabel', { index: index + 1 })}</strong> <span>{money(account.balance)}</span></p>
+              {plannedControls(`${role}-${account.id}`, accountPlanned,
+                (amount, deductLater) => writeContribution(account.id, accountPlanId, amount, deductLater))}
+            </div>
+          })}
+        </div>
       : resolved.accountId
-        ? <>
-          <label>{t('be12.planned')}
-            <CommitNumberInput testId={`rrsp-planned-${role}`} value={planned?.amount ?? null}
-              placeholder={t('be12.zero')}
-              onCommit={amount => {
-                if (amount !== null && (!Number.isFinite(amount) || amount < 0)) return
-                writePlanned(amount, planned?.deductionYear !== null && planned?.deductionYear !== undefined)
-              }} />
-          </label>
-          <label className="hint">{t('be12.deductLater')}
-            <input type="checkbox" data-testid={`rrsp-deduct-later-${role}`}
-              checked={planned !== undefined && planned.deductionYear !== null}
-              onChange={event => writePlanned(planned?.amount ?? 0, event.target.checked)} />
-          </label>
-        </>
+        ? plannedControls(role, planned, writePlanned)
         : <p className="hint" role="status" data-testid={`rrsp-no-account-${role}`}>{t('be12.noOwnAccount')}</p>}
     <p data-testid={`rrsp-ledger-${role}`}>{t('be12.ledger', {
       opening: shown(ledger.openingRoom), additions: shown(ledger.additions), adjustments: shown(ledger.adjustments),
