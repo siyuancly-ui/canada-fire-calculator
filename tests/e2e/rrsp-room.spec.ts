@@ -163,6 +163,33 @@ test('a later deduction year is stored separately from the contribution year', a
   expect(await inViewport(page)).toBe(true)
 })
 
+test('a second self-owned RRSP account plans its own contribution instead of blocking', async ({ page }) => {
+  await seed(page)
+  // FE-45 B: a plain-RRSP account beyond the first no longer leaves the
+  // contribution unattributable; each account gets its own row instead.
+  await page.getByRole('button', { name: '+ RRSP-family account' }).click()
+  await enterStatement(page, { room: '15000' })
+  await expect(page.getByTestId('rrsp-no-account-self')).toHaveCount(0)
+  await expect(page.getByTestId('rrsp-planned-per-account-self')).toBeVisible()
+  const rows = page.locator('[data-testid^="rrsp-planned-self-"]')
+  await expect(rows).toHaveCount(2)
+  await rows.nth(0).fill('4000')
+  await rows.nth(0).blur()
+  await rows.nth(1).fill('6000')
+  await rows.nth(1).blur()
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fire-inputs')!).state)
+  expect(saved.canonical.contributions).toHaveLength(2)
+  expect(saved.canonical.contributions.map((c: { amount: number }) => c.amount).sort()).toEqual([4000, 6000])
+  const byAccount = new Map(saved.canonical.contributions.map((c: { accountId: string; amount: number }) => [c.accountId, c.amount]))
+  expect(byAccount.size).toBe(2)
+  // Each account's own amount, and only that account's, survives reload.
+  await page.reload()
+  for (const [accountId, amount] of byAccount) {
+    await expect(page.getByTestId(`rrsp-planned-self-${accountId}`)).toHaveValue(amount.toLocaleString('en-US'))
+  }
+  expect(await inViewport(page)).toBe(true)
+})
+
 test('the RRSP room block explains itself in EN, FR and ZH', async ({ page }) => {
   await seed(page)
   const panel = page.getByTestId('rrsp-statement-self')
