@@ -167,16 +167,20 @@ test('a second self-owned RRSP account plans its own contribution instead of blo
   await seed(page)
   // FE-45 B: a plain-RRSP account beyond the first no longer leaves the
   // contribution unattributable; each account gets its own row instead.
-  await page.getByRole('button', { name: '+ RRSP-family account' }).click()
+  await (await prepareProfessionalTarget(
+    page.getByRole('button', { name: '+ RRSP-family account' }),
+    page.getByRole('button', { name: '+ RRSP-family account', includeHidden: true }),
+  )).click()
   await enterStatement(page, { room: '15000' })
+  await revealProfessionalEditor(page, page.locator('[data-group="tax"]'))
   await expect(page.getByTestId('rrsp-no-account-self')).toHaveCount(0)
   await expect(page.getByTestId('rrsp-planned-per-account-self')).toBeVisible()
   const rows = page.locator('[data-testid^="rrsp-planned-self-"]')
   await expect(rows).toHaveCount(2)
-  await rows.nth(0).fill('4000')
-  await rows.nth(0).blur()
-  await rows.nth(1).fill('6000')
-  await rows.nth(1).blur()
+  await (await prepareProfessionalTarget(rows.nth(0))).fill('4000')
+  await (await prepareProfessionalTarget(rows.nth(0))).blur()
+  await (await prepareProfessionalTarget(rows.nth(1))).fill('6000')
+  await (await prepareProfessionalTarget(rows.nth(1))).blur()
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fire-inputs')!).state)
   expect(saved.canonical.contributions).toHaveLength(2)
   expect(saved.canonical.contributions.map((c: { amount: number }) => c.amount).sort()).toEqual([4000, 6000])
@@ -184,6 +188,7 @@ test('a second self-owned RRSP account plans its own contribution instead of blo
   expect(byAccount.size).toBe(2)
   // Each account's own amount, and only that account's, survives reload.
   await page.reload()
+  await revealProfessionalEditor(page, page.locator('[data-group="tax"]'))
   for (const [accountId, amount] of byAccount) {
     await expect(page.getByTestId(`rrsp-planned-self-${accountId}`)).toHaveValue(amount.toLocaleString('en-US'))
   }
