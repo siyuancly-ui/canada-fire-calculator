@@ -60,11 +60,17 @@ function commitCanonicalTransaction(
   // legacy list has to be rebuilt from it after every edit or the next legacy
   // form edit would rebuild the account list without them.
   const mirroredExtraAccounts = legacyExtraAccountsMirror(draft)
+  // Only written when it actually differs from what is already there: an
+  // untouched plan (no extra accounts before or after, e.g. a settlement
+  // transaction unrelated to accounts) must leave `inputs` exactly as it
+  // was, the same invariant `mirroredFhsa` above already preserves.
+  const extraAccountsChanged = JSON.stringify(mirroredExtraAccounts.registeredAccounts) !== JSON.stringify(state.inputs.registeredAccounts ?? []) ||
+    JSON.stringify(mirroredExtraAccounts.nonRegisteredAccounts) !== JSON.stringify(state.inputs.nonRegisteredAccounts ?? [])
   const inputs = {
     ...state.inputs,
     ...(mirroredFhsa ? { fhsa: mirroredFhsa } : null),
     balances: { ...state.inputs.balances, ...mirroredBalances },
-    ...mirroredExtraAccounts,
+    ...(extraAccountsChanged ? mirroredExtraAccounts : null),
   }
   // Entering each person's amount is how the total gets answered now, not
   // just how it gets split, so the balance question this mirrors has to
