@@ -410,14 +410,14 @@ export function InputForm() {
             <div className="property-card" key={ra.id ?? i}>
               <p className="subhead property-head">
                 <Jargon text={t('rrsp')} /> #{i + 2}
-                <button type="button" className="remove-item"
+                <Button type="button" className="remove-item"
                   onClick={() => {
                     set({ registeredAccounts: (inputs.registeredAccounts ?? []).filter((_, j) => j !== i) })
                     track('remove_registered_account')
                   }}
                 >
                   {t('removeItem')}
-                </button>
+                </Button>
               </p>
               {inputs.partner && <Field className="field">
                 <span>{t('lockedRetirementOwner')}</span>
@@ -433,14 +433,14 @@ export function InputForm() {
           )
         })}
         <div className="add-buttons">
-          <button type="button" className="add-item"
+          <Button type="button" className="add-item"
             onClick={() => {
               set({ registeredAccounts: [...(inputs.registeredAccounts ?? []), { owner: 'self' as const, kind: 'rrsp' as const, balance: 0 }] })
               track('add_registered_account')
             }}
           >
             {t('addRegisteredAccount')}
-          </button>
+          </Button>
         </div>
 
         <p className="subhead">{t('extraNonRegisteredAccounts')}</p>
@@ -455,14 +455,14 @@ export function InputForm() {
             <div className="property-card" key={na.id ?? i}>
               <p className="subhead property-head">
                 <Jargon text={t('nonReg')} /> #{i + 2}
-                <button type="button" className="remove-item"
+                <Button type="button" className="remove-item"
                   onClick={() => {
                     set({ nonRegisteredAccounts: (inputs.nonRegisteredAccounts ?? []).filter((_, j) => j !== i) })
                     track('remove_non_registered_account')
                   }}
                 >
                   {t('removeItem')}
-                </button>
+                </Button>
               </p>
               {inputs.partner && <Field className="field">
                 <span>{t('lockedRetirementOwner')}</span>
@@ -481,14 +481,14 @@ export function InputForm() {
           )
         })}
         <div className="add-buttons">
-          <button type="button" className="add-item"
+          <Button type="button" className="add-item"
             onClick={() => {
               set({ nonRegisteredAccounts: [...(inputs.nonRegisteredAccounts ?? []), { owner: 'self' as const, balance: 0, acb: 0 }] })
               track('add_non_registered_account')
             }}
           >
             {t('addNonRegisteredAccount')}
-          </button>
+          </Button>
         </div>
 
         <details data-status-fields="nonRegDistributionYield accumulationMarginalRate" onToggle={(e) => e.currentTarget.open && track('panel_open', { panel: 'tax_drag' })}>
